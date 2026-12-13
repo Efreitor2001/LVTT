@@ -1,9 +1,19 @@
+FROM node:24-bookworm-slim AS source
+WORKDIR /checkout
+COPY . .
+# Amvera builds from the repository root, while Compose uses the app directory.
+RUN if [ -f lucifer-virtual-table/package.json ]; then \
+      cp -a lucifer-virtual-table /app; \
+    else \
+      cp -a . /app; \
+    fi
+
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY package*.json ./
+COPY --from=source /app/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY . .
+COPY --from=source /app/ ./
 RUN npm run build
 FROM node:24-bookworm-slim AS app
 WORKDIR /app
