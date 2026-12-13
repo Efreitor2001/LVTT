@@ -4,7 +4,7 @@ meta:
     name: docker
     version: "20"
 build:
-  useCache: true
+  dockerfile: Dockerfile
 run:
   containerPort: 3000
 serviceType: compute
