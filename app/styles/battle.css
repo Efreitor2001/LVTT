@@ -1,0 +1,202 @@
+.catalog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.catalog-head > select { width: 160px; }
+.catalog-head .search-field { flex: 1; min-width: 0; }
+.catalog-head .primary { white-space: nowrap; }
+
+.catalog-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 15px;
+}
+
+.catalog-results {
+  max-height: 60dvh;
+  overflow-y: auto;
+  padding-right: 9px;
+  scrollbar-width: thin;
+}
+
+.catalog-results > .eyebrow {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.catalog-results > button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--outline);
+  border-radius: 4px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.catalog-results > button:hover:not(:disabled) { background: var(--hover); }
+.catalog-results > button.active {
+  background: var(--action-tint);
+  border-color: var(--action-outline);
+}
+
+.catalog-results strong { font-size: 13px; font-weight: 650; }
+.catalog-results span,
+.catalog-results small { color: var(--ink-muted); font-size: 11px; }
+
+.catalog-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+}
+
+.catalog-detail { min-width: 0; overflow-wrap: anywhere; }
+
+.catalog-detail > h3,
+.catalog-empty h3,
+.creator > h3 {
+  margin: 8px 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.catalog-detail p {
+  margin-bottom: 10px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.catalog-facts,
+.battle-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 12px 0;
+}
+
+.catalog-facts > span,
+.trait-tag,
+.battle-resources > span {
+  padding: 5px 7px;
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.catalog-facts small,
+.catalog-facts b { display: block; }
+.catalog-facts small { color: var(--ink-muted); text-transform: capitalize; }
+.catalog-facts b { font-weight: 600; }
+
+.catalog-empty {
+  padding: 18px 0;
+  color: var(--ink-muted);
+}
+
+.catalog-empty p,
+.catalog-empty a { display: block; margin-top: 8px; }
+.catalog-empty a { color: var(--action); }
+.trait-tag { display: inline-block; margin: 3px; }
+
+.creator { margin-top: 16px; }
+.creator > .muted { margin-bottom: 12px; }
+
+.spell-selection {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--outline);
+}
+
+.spell-selection > label { margin: 0; }
+.spell-selection small { display: block; margin-top: 3px; color: var(--ink-muted); }
+
+.battle-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--outline);
+}
+
+.battle-actor h3 { font-size: 17px; font-weight: 700; }
+.turn-label { color: var(--action); font-size: 12px; }
+
+.battle-resources > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.battle-resources > span.spent {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.battle-panel > label {
+  display: block;
+  margin: 10px 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.battle-panel select { margin-top: 5px; }
+
+.ability-description {
+  margin-top: 10px;
+  padding: 9px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ability-description > strong { font-weight: 650; }
+.ability-description > small { display: block; margin-top: 4px; color: var(--ink-muted); }
+.ability-description details { margin: 7px 0 0; padding: 0; border: 0; }
+.ability-description p { font-size: 12px; color: var(--ink-muted); white-space: pre-line; }
+
+.basic-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.basic-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.basic-actions button:hover:not(:disabled) { background: var(--hover); }
+.basic-actions button:last-child { grid-column: 1 / -1; }
+
+.battle-log details { margin: 6px 0; padding: 8px; }
+.battle-log summary { display: flex; align-items: center; gap: 5px; }
+.battle-log summary small { margin-left: auto; color: var(--action); }
+.battle-log p { margin: 7px 0; font-size: 12px; }
+.battle-log p > span { display: block; font: 11px/1.5 var(--mono); color: var(--ink-muted); }
+.aim-caption { margin-top: 7px; color: var(--ink-muted); font-size: 12px; }
+
+.map-wall{cursor:pointer}.battle-effects{isolation:isolate}.fx-projectile{animation:fx-projectile .7s ease-out both}.fx-impact{transform-box:fill-box;transform-origin:center;animation:fx-impact 1.6s .2s ease-out both}.fx-ward{transform-box:fill-box;transform-origin:center;animation:fx-ward 2.3s ease-out both}.fx-number{paint-order:stroke;stroke:#13211b;stroke-width:4px;animation:fx-number 2.2s .2s ease-out both}.fx-critical{animation:fx-number 2.2s .2s ease-out both}.tool-wall{cursor:crosshair}@keyframes fx-projectile{0%{opacity:0;stroke-dasharray:0 2000}20%{opacity:1}60%{opacity:1;stroke-dasharray:2000 0}100%{opacity:0}}@keyframes fx-impact{0%{opacity:0;scale:.15}18%{opacity:1;scale:1.05}45%{opacity:.8;scale:1.2}100%{opacity:0;scale:1.65}}@keyframes fx-ward{0%{opacity:0;scale:.4}18%{opacity:1;scale:1}70%{opacity:.6}100%{opacity:0;scale:1.2}}@keyframes fx-number{0%{opacity:0;translate:0 12px}15%{opacity:1}70%{opacity:1}100%{opacity:0;translate:0 -50px}}@media(max-width:760px){.catalog-head{flex-wrap:wrap}.catalog-head>select{width:130px}.catalog-head .search-field{min-width:150px}.catalog-head .primary{margin-left:auto}.catalog-layout{grid-template-columns:1fr;gap:15px}.catalog-results{max-height:210px;border-right:0;border-bottom:1px solid var(--line);padding:0 0 13px}.catalog-detail>h3{font-size:24px}.spell-selection{grid-template-columns:1fr}.catalog-empty{padding:25px 10px}.catalog-head input{font-size:10px}}
