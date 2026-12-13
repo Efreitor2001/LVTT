@@ -109,7 +109,12 @@ export default function DiceStage({roll,custom,color,reduced,onClose}:Props){
    setPreparing(false);
    function animate(now:number){
     if(cancelled)return;
-    const elapsed=Math.min(simulation.time,(now-started)/1000),cursor=elapsed/simulation.time*(simulation.frames.length-1),left=Math.floor(cursor),right=Math.min(left+1,simulation.frames.length-1),t=cursor-left;
+    // The browser can timestamp the first frame before renderer setup completed.
+    const elapsed = Math.max(0, Math.min(simulation.time, (now - started) / 1000));
+    const cursor = elapsed / simulation.time * (simulation.frames.length - 1);
+    const left = Math.floor(cursor);
+    const right = Math.min(left + 1, simulation.frames.length - 1);
+    const t = cursor - left;
     const first=simulation.frames[left],second=simulation.frames[right];
     meshes.forEach((mesh,i)=>{
      const p=i*3,j=i*4;
@@ -129,14 +134,14 @@ export default function DiceStage({roll,custom,color,reduced,onClose}:Props){
  useEffect(()=>{if(!settled)return;const timer=setTimeout(onClose,3500);return()=>clearTimeout(timer);},[settled,onClose]);
  return <div className="dice-overlay" role="dialog" aria-modal="true" aria-label="Бросок костей">
   <div className="dice-stage" ref={host}/>
-  <div className="dice-top"><span className="eyebrow">LUCIFER DICE ENGINE</span><div>
+  <div className="dice-top"><span>Бросок костей</span><div>
    <button aria-label={sound?'Выключить звук':'Включить звук'} onClick={()=>setSound(!sound)}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
    <button aria-label="Пропустить анимацию" onClick={onClose}><SkipForward size={18}/></button>
    <button aria-label="Закрыть бросок" onClick={onClose}><X size={18}/></button>
   </div></div>
   {preparing&&<div className="dice-preparing" role="status">Подбрасываем кости…</div>}
   <div className={`dice-outcome ${settled?'visible':''}`}><span>{roll.formula}</span><strong>{roll.total}</strong>
-   <p>{Object.entries(roll.symbols).map(([k,v])=>`${k}: ${v}`).join(' · ')||'Пусть кости расскажут историю'}</p>
+   {Object.keys(roll.symbols).length>0&&<p>{Object.entries(roll.symbols).map(([k,v])=>`${k}: ${v}`).join(' · ')}</p>}
    {roll.groups.reduce((n,g)=>n+g.items.filter(i=>!i.rerolled).length*(/d100$/i.test(g.notation)?2:1),0)>24&&<small>На столе показаны первые 24 кости. Полный бросок — в журнале.</small>}
    {error&&<small>3D недоступно на этом устройстве. Результат сохранён.</small>}
    <button onClick={onClose}>Продолжить игру</button>

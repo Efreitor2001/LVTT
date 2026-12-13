@@ -5,6 +5,7 @@ import {acquireDrag} from './drag-lease';
 import {resolveAction,monsterToken,characterToken} from './catalog';
 import {applyCommand,GameError,playerView} from '../game/commands';
 import type {Command,Member,WorldState} from '../game/types';
+import {reconcileCampaignMedia} from './assets';
 export async function mutateWorld(worldId:string,userId:string,version:number,command:Command){
  const client=await getPool().connect();
  try{
@@ -19,6 +20,8 @@ export async function mutateWorld(worldId:string,userId:string,version:number,co
   if(command.type==='catalog.monster'){if(member.role!=='gm')throw new GameError('Доступно только ведущему',403);command={type:'token.add',token:monsterToken(String(command.monsterId),state.scenes.find(s=>s.id===state.activeScene)!)};}
   if(command.type==='catalog.character'){if(member.role!=='gm')throw new GameError('Доступно только ведущему',403);command={type:'token.add',token:characterToken(command,state.scenes.find(s=>s.id===state.activeScene)!)};}
   const next=applyCommand(state,command,member),nextVersion=row.version+1;
+  if(command.type==='import')await reconcileCampaignMedia(client,worldId,next);
+  if(['ambience','scene.add','scene.update','map.save','token.add','token.update'].includes(command.type))await reconcileCampaignMedia(client,worldId,next,state);
   if(command.type==='move'){
    if(command.sceneId&&command.sceneId!==state.activeScene)throw new GameError('Сцена уже сменилась',409);
    if(typeof command.gestureId==='string'){

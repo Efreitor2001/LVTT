@@ -20,8 +20,9 @@ test('saved rooms stream live drags; GM takes control and late player packets ca
   await Promise.all([g.goto('/?world='+id),p.goto('/?world='+id)]);
   await expect(g.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:15000});
   await expect(p.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:15000});
-  expect((await g.locator('.campaign-art').boundingBox())!.height).toBeLessThan(100);
-  await expect(g.locator('.campaign-art h1')).toHaveAttribute('title',/длинным названием/);
+  const campaign=g.locator('.campaign-trigger');
+  await expect(campaign).toHaveAttribute('title',/длинным названием/);
+  expect(await campaign.locator('span').evaluate(title=>title.scrollWidth>title.clientWidth)).toBe(true);
   expect((await outsider.request.get(`/api/worlds/${id}/stream`)).status()).toBe(403);
   const start=await tokenPoint(p,'aelin'),target=await screenPoint(p,930,690),otherTarget=await screenPoint(g,930,690);
   await p.mouse.move(start.x,start.y);await p.mouse.down();await p.mouse.move(target.x,target.y,{steps:8});
@@ -60,6 +61,5 @@ test('saved rooms stream live drags; GM takes control and late player packets ca
  }
 });
 test('demo explicitly warns that browsers have separate tables',async({page})=>{
- await page.goto('/');await expect(page.locator('.demo-room')).toContainText('у каждого браузера свой стол');await expect(page.getByRole('button',{name:'Создать общую кампанию'})).toBeVisible();
- expect((await page.locator('.campaign-art').boundingBox())!.height).toBeLessThan(100);
+ await page.goto('/table?demo=1');await expect(page.locator('.demo-room')).toContainText('у каждого браузера свой стол');await expect(page.getByRole('button',{name:'Создать общую кампанию'})).toBeVisible();
 });

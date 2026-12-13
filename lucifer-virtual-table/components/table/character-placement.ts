@@ -20,7 +20,7 @@ export function fitCharacterToToken(model:T.Object3D,targetHeight:number){
  * visible character over its pawn even when an animation shifts its origin.
  * Call sparingly (not every render frame) because precise skinned bounds cost CPU.
  */
-export function keepCharacterOnToken(parent:T.Group,root:T.Group,model:T.Object3D,targetHeight:number){
+export function keepCharacterOnToken(parent:T.Group,root:T.Group,model:T.Object3D,targetHeight:number,footHeight=TOKEN_MODEL_FOOT_Y){
  parent.updateWorldMatrix(true,true);
  const box=new T.Box3().setFromObject(model,true);
  if(box.isEmpty())return;
@@ -37,7 +37,10 @@ export function keepCharacterOnToken(parent:T.Group,root:T.Group,model:T.Object3
  const center=box.getCenter(new T.Vector3());
  const centerLocal=parent.worldToLocal(center.clone());
  const footLocal=parent.worldToLocal(new T.Vector3(center.x,box.min.y,center.z));
- const offset=new T.Vector3(-centerLocal.x,TOKEN_MODEL_FOOT_Y-footLocal.y,-centerLocal.z);
+ const offset=new T.Vector3(-centerLocal.x,footHeight-footLocal.y,-centerLocal.z);
  // A dead zone prevents breathing and walking animations from jittering.
- if(Math.hypot(offset.x,offset.z)>.18||Math.abs(offset.y)>.12)root.position.add(offset);
+ if (Math.hypot(offset.x, offset.z) > .18 || Math.abs(offset.y) > .12) {
+  root.position.add(offset);
+  root.updateWorldMatrix(false, true);
+ }
 }

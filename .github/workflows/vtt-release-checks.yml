@@ -1,0 +1,112 @@
+name: VTT release checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lucifer-virtual-table
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: lucifer_vtt_test
+          POSTGRES_USER: vtt_test
+          POSTGRES_PASSWORD: disposable-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vtt_test -d lucifer_vtt_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://vtt_test:disposable-ci-password@127.0.0.1:5432/lucifer_vtt_test
+      VTT_TEST_DATABASE_URL: postgresql://vtt_test:disposable-ci-password@127.0.0.1:5432/lucifer_vtt_test
+      VTT_TEST_BROWSER: chromium
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: lucifer-virtual-table/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run db:migrate
+      - run: node tests/account-mail.integration.mjs
+      - name: Test browser and API flows
+        env:
+          AUTH_SECURE_COOKIE: 'false'
+        run: |
+          node scripts/serve-production.mjs &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/api/health
+          npm run test:e2e
+          npm run test:integration
+
+  production-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lucifer-virtual-table
+    env:
+      DOMAIN: localhost
+      ACME_EMAIL: audit@example.test
+      SMTP_FROM: table@example.test
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build production stack and verify HTTPS
+        run: |
+          umask 077
+          mkdir -p secrets
+          chmod 700 secrets
+          openssl rand -hex 32 > secrets/postgres-admin.txt
+          openssl rand -hex 32 > secrets/app-db.txt
+          echo 'smtps://127.0.0.1:465' > secrets/smtp-url.txt
+          chmod 444 secrets/postgres-admin.txt secrets/app-db.txt secrets/smtp-url.txt
+          docker compose -f compose.production.yaml config --quiet
+          docker compose -f compose.production.yaml up -d --build --wait --wait-timeout 240
+          for attempt in $(seq 1 20); do
+            if docker compose -f compose.production.yaml exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$RUNNER_TEMP/vtt-ca.crt"; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+            --resolve localhost:443:127.0.0.1 --cacert "$RUNNER_TEMP/vtt-ca.crt" https://localhost/api/health
+      - name: Restore a logical backup into a fresh database
+        run: |
+          compose() { docker compose -f compose.production.yaml "$@"; }
+          compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d lucifer_vtt \
+            -c "INSERT INTO accounts(id,email,password_hash,created_at) VALUES ('restore-fixture','restore@example.test','fixture',0);"
+          compose exec -T db pg_dump -U postgres -Fc lucifer_vtt > "$RUNNER_TEMP/lucifer-vtt.dump"
+          compose exec -T db createdb -U postgres -O lvt_app vtt_restore
+          compose exec -T db pg_restore -U postgres --no-owner --role=lvt_app --exit-on-error --single-transaction -d vtt_restore < "$RUNNER_TEMP/lucifer-vtt.dump"
+          rows=$(compose exec -T db psql -U postgres -d vtt_restore -At \
+            -c "SELECT COUNT(*) FROM accounts WHERE id='restore-fixture';")
+          test "$rows" = 1
+      - name: Show container diagnostics
+        if: failure()
+        run: docker compose -f compose.production.yaml logs --tail=100
+      - name: Stop test containers
+        if: always()
+        run: docker compose -f compose.production.yaml down -v

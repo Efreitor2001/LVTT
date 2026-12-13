@@ -25,8 +25,11 @@ services:
       DATABASE_PASSWORD_FILE: /run/secrets/app_db_password
       PUBLIC_APP_URL: https://${DOMAIN:?Set DOMAIN in .env.production}
       AUTH_SECURE_COOKIE: "true"
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "true"
+      SMTP_FROM: ${SMTP_FROM:?Set SMTP_FROM in .env.production}
+      SMTP_URL_FILE: /run/secrets/smtp_url
       TRUST_PROXY: "true"
-    secrets: [app_db_password]
+    secrets: [app_db_password, smtp_url]
     expose: ["3000"]
     depends_on:
       db:
@@ -57,6 +60,8 @@ secrets:
     file: ./secrets/postgres-admin.txt
   app_db_password:
     file: ./secrets/app-db.txt
+  smtp_url:
+    file: ./secrets/smtp-url.txt
 volumes:
   lucifer_pg:
   caddy_data:

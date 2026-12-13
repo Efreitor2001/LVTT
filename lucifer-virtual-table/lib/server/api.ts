@@ -2,15 +2,17 @@ import {database as db,getPool} from './postgres';
 import { getCurrentUser } from './auth';
 import { createSeed } from '../game/seed';
 import { stateSchema } from '../game/validation';
-import { applyCommand, GameError, playerView } from '../game/commands';
+import { GameError, playerView } from '../game/commands';
 import { rollDice, DiceError } from '../game/dice';
 import type { Command, WorldState, Member } from '../game/types';
 import { z } from 'zod';
 import { sameOrigin } from './origin';
+import { readRequestJson, RequestBodyTooLarge } from './request-body';
 import {mutateWorld} from './world-mutation';
 import {liveMove} from './live-move';
 import {publishRoom} from './room-bus';
 import {actorActions} from './catalog';
+import {detachCampaignMedia,uploadAsset} from './assets';
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const uuid=()=>crypto.randomUUID();
 async function hash(v:string){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -21,7 +23,7 @@ export async function api(request:Request,parts:string[]) {
   if(request.method!=='GET'&&!sameOrigin(request))throw new GameError('Источник запроса не разрешён',403);
   const [resource,id,action]=parts;
   const accountName=await db.prepare('SELECT name FROM profiles WHERE user_id=?').bind(user.userId).first<{name:string}>();const actorName=(accountName?.name??user.displayName).slice(0,60);
-  async function body(){const text=await request.text();if(text.length>4_000_000)throw new GameError('Запрос слишком большой',413);try{return JSON.parse(text);}catch{throw new GameError('Некорректный JSON');}}
+  const body=()=>readRequestJson(request,4_000_000);
   if(resource==='worlds'&&id&&action==='live'&&request.method==='POST'){await liveMove(id,user.userId,await body());return json({ok:true});}
   if(resource==='profile'){
    if(request.method==='GET'){
@@ -38,7 +40,7 @@ export async function api(request:Request,parts:string[]) {
   }
   if(resource==='worlds'&&!id){
    if(request.method==='GET'){const rows=await db.prepare('SELECT w.id,w.title,w.version,m.role FROM worlds w JOIN members m ON m.world_id=w.id WHERE m.user_id=? ORDER BY w.created_at DESC').bind(user.userId).all();return json({worlds:rows.results});}
-   if(request.method==='POST') {const data=await body();const title=z.string().trim().min(1).max(100).parse(data.title);const count=await db.prepare('SELECT COUNT(*) as n FROM worlds WHERE owner=?').bind(user.userId).first<{n:number}>();if((count?.n??0)>=30)throw new GameError('Лимит: 30 кампаний на аккаунт',429);const worldId=uuid(),state=stateSchema.parse(data.state??createSeed());await db.batch([db.prepare('INSERT INTO worlds(id,owner,title,state,created_at) VALUES(?,?,?,?,?)').bind(worldId,user.userId,title,JSON.stringify(state),Date.now()),db.prepare('INSERT INTO members(world_id,user_id,name,role,last_seen) VALUES(?,?,?,?,?)').bind(worldId,user.userId,actorName,'gm',Date.now())]);return json({id:worldId},201);}
+   if(request.method==='POST') {const data=await body();const title=z.string().trim().min(1).max(100).parse(data.title);const count=await db.prepare('SELECT COUNT(*) as n FROM worlds WHERE owner=?').bind(user.userId).first<{n:number}>();if((count?.n??0)>=30)throw new GameError('Лимит: 30 кампаний на аккаунт',429);const worldId=uuid(),state=stateSchema.parse(data.state??createSeed());detachCampaignMedia(state);await db.batch([db.prepare('INSERT INTO worlds(id,owner,title,state,created_at) VALUES(?,?,?,?,?)').bind(worldId,user.userId,title,JSON.stringify(state),Date.now()),db.prepare('INSERT INTO members(world_id,user_id,name,role,last_seen) VALUES(?,?,?,?,?)').bind(worldId,user.userId,actorName,'gm',Date.now())]);return json({id:worldId},201);}
   }
   if(resource==='join'&&request.method==='POST'){
    const {token}=z.object({token:z.string().min(32).max(100)}).parse(await body());const client=await getPool().connect();let worldId='';
@@ -52,6 +54,11 @@ export async function api(request:Request,parts:string[]) {
   const row=await db.prepare('SELECT title,state,version FROM worlds WHERE id=?').bind(id).first<{title:string;state:string;version:number}>();if(!row)throw new GameError('Кампания не найдена',404);
   const state=(typeof row.state==='string'?JSON.parse(row.state):row.state) as WorldState,gm=member.role==='gm';const mustGM=()=>{if(!gm)throw new GameError('Доступно только ведущему',403);};
   if(request.method==='GET'&&action==='actions'){const token=state.scenes.find(s=>s.id===state.activeScene)!.tokens.find(t=>t.id===new URL(request.url).searchParams.get('token'));if(!token||(!gm&&token.ownerId!==user.userId))throw new GameError('Нет доступа к действиям персонажа',403);return json({actions:actorActions(token,state.scenes.find(s=>s.id===state.activeScene)!)});}
+  if(request.method==='GET'&&action==='sounds'){
+   mustGM();
+   const {rows}=await getPool().query<{id:string;name:string}>("SELECT id,name FROM assets WHERE world_id=$1 AND kind='audio' ORDER BY name,id",[id]);
+   return json({sounds:rows.map(row=>({url:'/api/assets/'+row.id,name:row.name}))});
+  }
   if(request.method==='GET'&&!action){
    const last=Number(new URL(request.url).searchParams.get('after')??0);const after=Number.isFinite(last)?Math.max(0,last):0;
    const [people,logs]=await Promise.all([db.prepare('SELECT user_id as userId,name,role,last_seen as lastSeen FROM members WHERE world_id=?').bind(id).all(),db.prepare("SELECT id,user_id as userId,name,kind,visibility,data,created_at as createdAt FROM events WHERE world_id=? AND created_at>? AND (visibility='all' OR user_id=? OR ?='gm') ORDER BY created_at DESC,id DESC LIMIT 100").bind(id,after,user.userId,member.role).all()]);
@@ -70,14 +77,12 @@ export async function api(request:Request,parts:string[]) {
   if(request.method==='POST'&&action==='invite'){mustGM();const token=uuid()+uuid().replaceAll('-','');await db.prepare('INSERT INTO invites(hash,world_id,expires_at,remaining) VALUES(?,?,?,?)').bind(await hash(token),id,Date.now()+86400000,8).run();return json({token,expiresAt:Date.now()+86400000});}
   if(request.method==='POST'&&action==='upload'){
    mustGM();
-   const type=request.headers.get('content-type')??'';if(!['image/png','image/jpeg','image/webp'].includes(type))throw new GameError('Загрузите PNG, JPEG или WebP');
-   if(Number(request.headers.get('content-length'))>10_000_000)throw new GameError('Карта должна быть меньше 10 МБ',413);
-   const buffer=await request.arrayBuffer();if(buffer.byteLength>10_000_000)throw new GameError('Карта должна быть меньше 10 МБ',413);
-   const bytes=new Uint8Array(buffer);const actual=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':'';if(type!==actual)throw new GameError('Содержимое файла не соответствует формату');
-   const used=await db.prepare('SELECT SUM(size) as n FROM assets WHERE world_id=?').bind(id).first<{n:number}>();if((used?.n??0)+buffer.byteLength>200_000_000)throw new GameError('Лимит файлов кампании: 200 МБ');
-   const assetId=uuid();await db.prepare('INSERT INTO assets(id,world_id,type,size,data) VALUES(?,?,?,?,?)').bind(assetId,id,type,buffer.byteLength,Buffer.from(buffer)).run();return json({url:`/api/assets/${assetId}`},201);
+   const params=new URL(request.url).searchParams;
+   const kind=z.enum(['map','portrait','model','audio']).parse(params.get('kind')??'map');
+   const name=(params.get('name')??'').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,100);
+   return json(await uploadAsset(request,id,kind,name||(kind==='audio'?'Загруженный звук':'')),201);
   }
   if(request.method==='DELETE'&&!action){mustGM();await db.prepare('DELETE FROM worlds WHERE id=?').bind(id).run();await publishRoom({worldId:id,type:'deleted'});return json({ok:true});}
   throw new GameError('Маршрут не найден',404);
- }catch(e){if(e instanceof GameError)return json({error:e.message},e.status);if(e instanceof z.ZodError)return json({error:e.issues.map(i=>i.message).join('; ')},400);if(e instanceof DiceError)return json({error:e.message},400);console.error('VTT API error',e instanceof Error?e.message:'unknown');return json({error:'Не удалось выполнить запрос. Попробуйте ещё раз.'},500);}
+ }catch(e){if(e instanceof RequestBodyTooLarge)return json({error:e.message},413);if(e instanceof SyntaxError)return json({error:'Некорректный JSON'},400);if(e instanceof GameError)return json({error:e.message},e.status);if(e instanceof z.ZodError)return json({error:e.issues.map(i=>i.message).join('; ')},400);if(e instanceof DiceError)return json({error:e.message},400);console.error('VTT API error',e instanceof Error?e.message:'unknown');return json({error:'Не удалось выполнить запрос. Попробуйте ещё раз.'},500);}
 }

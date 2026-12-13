@@ -1,9 +1,10 @@
 import {z} from 'zod';
+import {sourceLightingSchema} from './lighting';
 import type {Wall} from './combat-types';
 export const MATERIALS=['stone','wood','marble','earth','grass','water','sand','lava','dark'] as const;
 export const MAP_OBJECTS=['tree','bush','rock','torch','table','chair','chest','bed','barrel','crate','altar','stairs','pillar','statue','bookshelf','rug','campfire','bones'] as const;
 const coord=z.number().finite().min(-3600).max(5400),id=z.string().min(1).max(100);
-export const mapElementSchema=z.object({id,layerId:id,kind:z.enum(['room','corridor','terrain','wall','door','window','object','text']),x:coord,y:coord,w:z.number().finite().min(1).max(3600),h:z.number().finite().min(1).max(2400),rotation:z.number().finite().min(-3600).max(3600),material:z.enum(MATERIALS),asset:z.enum(MAP_OBJECTS).optional(),label:z.string().max(200),color:z.string().regex(/^#[\da-f]{6}$/i),solid:z.boolean(),open:z.boolean(),shape:z.enum(['rect','ellipse','polygon']),points:z.array(z.object({x:coord,y:coord})).max(200).optional()});
+export const mapElementSchema=z.object({id,layerId:id,kind:z.enum(['room','corridor','terrain','wall','door','window','object','text']),x:coord,y:coord,w:z.number().finite().min(1).max(3600),h:z.number().finite().min(1).max(2400),rotation:z.number().finite().min(-3600).max(3600),material:z.enum(MATERIALS),asset:z.enum(MAP_OBJECTS).optional(),light:sourceLightingSchema.optional(),label:z.string().max(200),color:z.string().regex(/^#[\da-f]{6}$/i),solid:z.boolean(),open:z.boolean(),shape:z.enum(['rect','ellipse','polygon']),points:z.array(z.object({x:coord,y:coord})).max(200).optional()});
 export const mapDocumentSchema=z.object({version:z.literal(1),background:z.string().regex(/^#[\da-f]{6}$/i),useSceneImage:z.boolean(),gridSize:z.number().int().min(20).max(150),layers:z.array(z.object({id,name:z.string().min(1).max(50),visible:z.boolean(),locked:z.boolean()})).min(1).max(30),elements:z.array(mapElementSchema).max(1500)}).superRefine((doc,ctx)=>{
  if(new Set(doc.layers.map(l=>l.id)).size!==doc.layers.length||new Set(doc.elements.map(n=>n.id)).size!==doc.elements.length)ctx.addIssue({code:'custom',message:'Повторяющиеся идентификаторы карты'});
  if(doc.elements.some(n=>!doc.layers.some(l=>l.id===n.layerId)))ctx.addIssue({code:'custom',message:'Слой объекта не найден'});

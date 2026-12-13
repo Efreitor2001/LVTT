@@ -1,7 +1,20 @@
 import {test,expect} from '@playwright/test';
 test('demo table: dice physics, formulas, character sheet and combat',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/');await page.locator('.app-shell[data-ready="true"]').waitFor();await expect(page.getByRole('heading',{name:/Затонувший храм/})).toBeVisible();
+ await page.addInitScript(() => {
+  const schedule = window.requestAnimationFrame.bind(window);
+  let firstDiceFrame = true;
+  window.requestAnimationFrame = callback => schedule(timestamp => {
+   if (firstDiceFrame && document.querySelector('.dice-stage canvas[data-phase="rolling"]')) {
+    firstDiceFrame = false;
+    // Reproduce a timestamp earlier than renderer setup.
+    callback(0);
+    return;
+   }
+   callback(timestamp);
+  });
+ });
+ await page.goto('/table?demo=1');await page.locator('.app-shell[data-ready="true"]').waitFor();await expect(page.getByRole('heading',{name:/Затонувший храм/})).toBeVisible();
  await page.getByRole('textbox',{name:'Формула броска'}).fill('4d6dl1+2');
  await page.getByRole('button',{name:'Бросить',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Бросок костей'})).toBeVisible();
@@ -26,8 +39,17 @@ test('demo table: dice physics, formulas, character sheet and combat',async({pag
  await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('8d10cs>=8cf=1');
  expect(errors).toEqual([]);
 });
-test('mobile layout fits viewport and exposes account entry',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/');
+test('mobile layout fits viewport and keeps scenes, dice and the account accessible',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready="true"]').waitFor();
+ await expect(page.locator('#campaign-sidebar')).toBeHidden();
+ await page.getByRole('button',{name:'Показать панель кампании'}).click();
+ await page.getByRole('button',{name:/Тихий лес/}).click();
+ await expect(page.getByRole('heading',{name:'Тихий лес',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Свернуть панель кампании'}).click();
+ await expect(page.locator('#campaign-sidebar')).toBeHidden();
+ await page.getByRole('button',{name:'Выбрать d100',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('1d100');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  await page.getByRole('link',{name:'Личный кабинет',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Миры меняются. Ваши истории остаются.'})).toBeVisible();
@@ -44,7 +66,7 @@ test('authenticated account, persistent campaign, version conflicts, files and p
  const created=await page.request.post('/api/worlds',{data:{title:'Проверка VTT '+Date.now()}});expect(created.status()).toBe(201);const {id}=await created.json();
  try{
   await page.goto('/account');await page.locator('.account-world').waitFor();await page.screenshot({path:'outputs/account-desktop.png',fullPage:true});
-  await page.goto('/?world='+id);await expect(page.locator('.connection')).toContainText('сохранены');
+  await page.goto('/table?world='+id);await expect(page.locator('.connection')).toContainText('сохранены');
   const world=(await (await page.request.get('/api/worlds/'+id)).json());
   const patch=await page.request.post('/api/worlds/'+id+'/command',{data:{version:world.version,command:{type:'token.update',id:'aelin',patch:{hp:11}}}});expect(patch.status()).toBe(200);
   const conflict=await page.request.post('/api/worlds/'+id+'/command',{data:{version:world.version,command:{type:'pause'}}});expect(conflict.status()).toBe(409);
