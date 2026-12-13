@@ -12,6 +12,6 @@ run:
   image: null
   command: ""
   args: null
-  containerPort: 80
+  containerPort: 3000
   singleton: true
   zeroDowntime: false
