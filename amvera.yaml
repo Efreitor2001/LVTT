@@ -1,20 +1,17 @@
 ---
 meta:
-  environment: nodejs
+  environment: docker
   toolchain:
-    name: npm
-    version: 24
+    name: docker
+    version: latest
 build:
+  dockerfile: Dockerfile
   skip: false
-  additionalCommands: null
-  artifacts:
-    '*': /
 run:
   persistenceMount: /data
-  scriptName: null
-  scriptArguments: null
-  nodeArguments: null
-  command: npm run start
+  image: null
+  command: ""
+  args: null
   containerPort: 80
   singleton: true
   zeroDowntime: false
