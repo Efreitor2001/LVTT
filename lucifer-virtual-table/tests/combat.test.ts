@@ -10,6 +10,85 @@ import {applyDeathSave,damageToken,deathSaves,healToken,isProne,putDown} from '.
 const gm={userId:'gm',role:'gm' as const,name:'GM'},player={userId:'p',role:'player' as const,name:'Player'};
 function setup(){const s=createSeed();s.scenes[0].walls=[];s.scenes[0].tokens[0].ownerId='p';return s;}
 const attack:BattleAction={id:'weapon',name:'Sword',description:'',cost:'action',kind:'attack',range:1.5,attackBonus:5,damage:[{dice:'1d8+3',type:'slashing'}],effect:'slash',level:0,automated:true};
+test('monster recharge and daily innate magic survive turns and reset at the proper rest',()=>{
+ let s=applyCommand(setup(),{type:'combat.start'},gm);
+ const actor=()=>s.scenes[0].tokens[0];
+ const magic:BattleAction={...attack,id:'spell:fly',level:3,innate:true,uses:1,range:0,kind:'utility',damage:[]};
+ const breath:BattleAction={...magic,id:'monster:0',innate:false,level:0,recharge:5};
+ const cast=(action:BattleAction)=>executeBattle(s,player,{type:'combat.act',actorId:'aelin',resolvedAction:action},()=>3);
+ const round=(roll:number)=>{for(let i=0;i<s.combat.order.length;i++)nextTurn(s,()=>roll);};
+ cast(magic);
+ assert.equal(actor().expended?.['spell:fly'].spent,1);
+ round(4);
+ assert.throws(()=>cast(magic),/долгого отдыха/);
+ cast(breath);
+ round(4);
+ assert.throws(()=>cast(breath),/перезарядилось/);
+ round(5);
+ cast(breath);
+ s=applyCommand(s,{type:'combat.stop'},gm);
+ s=applyCommand(s,{type:'hero.rest',id:'aelin',kind:'short',spend:false},gm);
+ assert.equal(actor().expended?.['monster:0'],undefined);
+ assert.equal(actor().expended?.['spell:fly'].spent,1);
+ s=applyCommand(s,{type:'hero.rest',id:'aelin',kind:'long'},gm);
+ assert.equal(actor().expended,undefined);
+});
+
+test('the champion critical threshold affects weapon attacks at levels 3 and 15',()=>{
+ for(const [level,natural,critical] of [[3,19,true],[14,18,false],[15,18,true]] as const){
+  const s=applyCommand(setup(),{type:'combat.start'},gm);
+  const [actor,target]=s.scenes[0].tokens;
+  Object.assign(actor,{classId:'fighter',subclassId:'champion',level});
+  Object.assign(target,{x:actor.x+60,y:actor.y,armor:20});
+  executeBattle(s,player,{type:'combat.act',actorId:actor.id,targetIds:[target.id],resolvedAction:attack},sides=>sides===20?natural:2);
+  assert.equal(s.combat.effects![0].results[0].critical,critical);
+ }
+});
+
+test('bonus-action spell limits other spells in either order, expiring on the next turn',()=>{
+ for(const first of ['bonus','action'] as const){
+  const s=applyCommand(setup(),{type:'combat.start'},gm);
+  const actor=s.scenes[0].tokens[0];actor.spellSlots={'1':3};
+  function cast(cost:BattleAction['cost'],level=1){
+   executeBattle(s,player,{type:'combat.act',actorId:actor.id,resolvedAction:{...attack,id:'spell:test',kind:'utility',cost,range:0,damage:[],level}},()=>5);
+  }
+  cast(first);
+  assert.throws(()=>cast(first==='bonus'?'action':'bonus'),/заговор/);
+  assert.equal(actor.spellSlots['1'],2);
+  if(first==='bonus'){
+   assert.throws(()=>cast('reaction'),/заговор/);
+   cast('action',0);
+   nextTurn(s);
+   cast('reaction');
+   assert.equal(actor.spellSlots['1'],1);
+  }
+ }
+});
+
+test('a nearby seeing hostile imposes disadvantage on ranged attacks unless incapacitated',()=>{
+ for(const blocked of [false,true]){
+  const s=applyCommand(setup(),{type:'combat.start'},gm);
+  const [actor,target,,enemy]=s.scenes[0].tokens;
+  Object.assign(enemy,{x:actor.x+60,y:actor.y,faction:'hostile',hidden:false,conditions:blocked?['Недееспособен']:[]});
+  Object.assign(target,{x:actor.x,y:actor.y-120});
+  executeBattle(s,player,{type:'combat.act',actorId:actor.id,targetIds:[target.id],resolvedAction:{...attack,melee:false,range:45}},()=>5);
+  assert.equal(s.combat.effects![0].results[0].rolls[0].formula,blocked?'1d20+5':'2d20kl1+5');
+ }
+});
+
+test('area effects and direct attacks exclude reserves before the ambush',()=>{
+ const s=applyCommand(applyCommand(setup(),{type:'encounter.prepare',name:'Засада',ids:['sentinel']},gm),{type:'combat.start'},gm);
+ const reserve=s.scenes[0].tokens.find(t=>t.id==='sentinel')!;
+ Object.assign(reserve,{x:600,y:570});
+ const strike={type:'combat.act',actorId:'aelin',targetIds:['sentinel'],resolvedAction:attack};
+ assert.throws(()=>executeBattle(s,gm,strike),/недоступна/);
+ assert.throws(()=>executeBattle(s,gm,{...strike,actorId:'sentinel',targetIds:['aelin'],override:true}),/не найден/);
+ const burst={...attack,kind:'save',range:45,radius:6,shape:'sphere',saveAbility:'dex',saveDC:14};
+ executeBattle(s,player,{type:'combat.act',actorId:'aelin',point:{x:600,y:570},resolvedAction:burst},()=>3);
+ assert.ok(s.combat.effects![0].targetIds.includes('aelin'));
+ assert.ok(!s.combat.effects![0].targetIds.includes('sentinel'));
+});
+
 test('movement is unlimited outside combat; combat sums travelled distance over multiple drags',()=>{let s=setup();s=applyCommand(s,{type:'move',id:'aelin',x:1710,y:1110},player);assert.equal(s.scenes[0].tokens[0].x,1710);s=applyCommand(setup(),{type:'combat.start'},gm);s=applyCommand(s,{type:'move',id:'aelin',x:750,y:570},player);assert.equal(s.combat.movement!.aelin,4.5);assert.throws(()=>applyCommand(s,{type:'move',id:'aelin',x:990,y:570},player),/Недостаточно/);s=applyCommand(s,{type:'move',id:'aelin',x:930,y:570},player);assert.equal(s.combat.movement!.aelin,9);assert.throws(()=>applyCommand(s,{type:'move',id:'aelin',x:870,y:570},player),/Недостаточно/);});
 test('GM bypasses distance, turn, conditions, pause and walls without spending player movement',()=>{let s=applyCommand(setup(),{type:'combat.start'},gm);s.paused=true;s.scenes[0].walls=[{id:'w',x1:800,y1:0,x2:800,y2:1200,open:false}];s.scenes[0].tokens[0].conditions=['Схвачен'];s=applyCommand(s,{type:'move',id:'aelin',x:1700,y:1100},gm);s=applyCommand(s,{type:'move',id:'mira',x:20,y:10},gm);assert.equal(s.scenes[0].tokens[0].x,1700);assert.equal(s.scenes[0].tokens[2].x,20);assert.equal(s.combat.movement?.aelin,undefined);});
 test('a detour spends the whole path and cannot teleport through a wall',()=>{const s=applyCommand(setup(),{type:'combat.start'},gm);assert.throws(()=>applyCommand(s,{type:'move',id:'aelin',x:570,y:570,path:[{x:930,y:570},{x:930,y:930}]},player),/Недостаточно/);s.scenes[0].walls=[{id:'w',x1:630,y1:0,x2:630,y2:1200,open:false}];assert.throws(()=>applyCommand(s,{type:'move',id:'aelin',x:690,y:570},player),/стеной/);});

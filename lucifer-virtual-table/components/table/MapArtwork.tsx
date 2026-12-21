@@ -1,4 +1,7 @@
+import {useId} from 'react';
 import type {MapDocument,MapElement} from '../../lib/game/map-document';
+import {mapSize} from '../../lib/game/map-space';
+import {fullCrop} from '../../lib/game/raster-map';
 export const materialNames:Record<string,string>={stone:'Камень',wood:'Дерево',marble:'Мрамор',earth:'Земля',grass:'Трава',water:'Вода',sand:'Песок',lava:'Лава',dark:'Тёмный пол'};
 export const objectNames:Record<string,string>={tree:'Дерево',bush:'Куст',rock:'Камень',torch:'Факел',table:'Стол',chair:'Стул',chest:'Сундук',bed:'Кровать',barrel:'Бочка',crate:'Ящик',altar:'Алтарь',stairs:'Лестница',pillar:'Колонна',statue:'Статуя',bookshelf:'Книжный шкаф',rug:'Ковёр',campfire:'Костёр',bones:'Кости'};
 const palette:Record<string,[string,string]>={stone:['#696f62','#424f47'],wood:['#775f43','#493c2d'],marble:['#a5ac95','#717e72'],earth:['#64523c','#4a4233'],grass:['#51634a','#3d513d'],water:['#375d61','#29494f'],sand:['#ad9b70','#897b54'],lava:['#b45c39','#623a31'],dark:['#303b37','#222d28']};
@@ -24,7 +27,31 @@ function Prop({asset}:{asset:string}){switch(asset){
  case 'bones':return <g fill="#c9c5a3" stroke="#8c967f" strokeWidth="2"><path d="M -24 -19 25 19 M -24 19 25 -19" stroke="#c9c5a3" strokeWidth="10"/>{[-25,25].flatMap((x,i)=>[-20,20].map(y=><circle key={i+'-'+y} cx={x} cy={y} r="7"/>))}<ellipse cy="-1" rx="16" ry="20"/><circle cx="-6" cy="-3" r="4" fill="#3b4b3d"/><circle cx="6" cy="-3" r="4" fill="#3b4b3d"/></g>;
  default:return <circle r="30" fill="#a69a75"/>;
 }}
+function RasterArtwork({node}:{node:MapElement}){
+ const id=useId(),raster=node.raster!;
+ const crop=raster.crop??fullCrop,masked=!!raster.erasures?.length;
+ return <svg width={node.w} height={node.h} viewBox={`${crop.x} ${crop.y} ${crop.w} ${crop.h}`} preserveAspectRatio="none" overflow="hidden">
+  {masked&&<defs><mask id={id} x="0" y="0" width="1" height="1" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse">
+   <rect width="1" height="1" fill="white"/>
+   {raster.erasures!.map((cut,i)=>cut.kind==='rect'?<rect key={i} x={cut.box.x} y={cut.box.y} width={cut.box.w} height={cut.box.h} fill="black"/>:
+    cut.points.length===1?<circle key={i} cx={cut.points[0].x} cy={cut.points[0].y} r={cut.width/2} fill="black"/>:
+    <polyline key={i} points={cut.points.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="black" strokeWidth={cut.width} strokeLinecap="round" strokeLinejoin="round"/>)}
+  </mask></defs>}
+  <rect width="1" height="1" fill="transparent"/>
+  <image href={raster.url} width="1" height="1" preserveAspectRatio="none" mask={masked?'url(#'+id+')':undefined} pointerEvents="none"/>
+ </svg>;
+}
 export function ElementArtwork({node:n,prefix}:{node:MapElement;prefix:string}){const line=n.kind==='wall'||n.kind==='door'||n.kind==='window',fill='url(#'+prefix+'-'+n.material+')';return <g transform={'translate('+n.x+' '+n.y+') rotate('+n.rotation+' '+n.w/2+' '+n.h/2+')'}>
- {n.kind==='object'?<g transform={'translate('+n.w/2+' '+n.h/2+') scale('+n.w/80+' '+n.h/80+')'} filter={'url(#'+prefix+'-shadow)'}><Prop asset={n.asset??'crate'}/></g>:n.kind==='text'?<text x={n.w/2} y={n.h*.8} fontFamily="Georgia,serif" fontSize={n.h} fill={n.color} textAnchor="middle" paintOrder="stroke" stroke="#19251b66" strokeWidth="2">{n.label||'Подпись'}</text>:line?<g><rect x="0" y={n.h/2-7} width={n.w} height="14" rx="2" fill={n.kind==='wall'?'#343f37':n.kind==='window'?'#76b6bd':n.open?'#64705a':'#9d7b4f'} stroke={n.kind==='window'?'#c1e2d8':'#b7af87'} strokeWidth="2" opacity={n.open?.5:1}/>{n.kind==='door'&&<><path d={'M 0 '+n.h/2+' V '+(n.h/2-n.w)+' A '+n.w+' '+n.w+' 0 0 1 '+n.w+' '+n.h/2} fill="none" stroke="#cebc8c" strokeWidth="2" strokeDasharray="5 4" opacity=".5"/><path d={n.open?'M 0 '+n.h/2+' v '+(-n.w):'M 0 '+n.h/2+' H '+n.w} stroke="#c5a36b" strokeWidth="7"/></>}</g>:n.shape==='polygon'&&n.points?<polygon points={n.points.map(p=>p.x+','+p.y).join(' ')} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2} strokeLinejoin="round"/>:n.shape==='ellipse'?<ellipse cx={n.w/2} cy={n.h/2} rx={n.w/2} ry={n.h/2} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2}/>:<rect width={n.w} height={n.h} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2} strokeLinejoin="round"/>}
+ {n.kind==='image'&&n.raster?<RasterArtwork node={n}/>:n.kind==='stroke'&&n.points?(n.points.length===1?<circle cx={n.points[0].x} cy={n.points[0].y} r={(n.strokeWidth??1)/2} fill={n.color}/>:
+ <polyline points={n.points.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke={n.color} strokeWidth={n.strokeWidth} strokeLinecap="round" strokeLinejoin="round"/>):n.kind==='object'?<g transform={'translate('+n.w/2+' '+n.h/2+') scale('+n.w/80+' '+n.h/80+')'} filter={'url(#'+prefix+'-shadow)'}><Prop asset={n.asset??'crate'}/></g>:n.kind==='text'?<text x={n.w/2} y={n.h*.8} fontFamily="Georgia,serif" fontSize={n.h} fill={n.color} textAnchor="middle" paintOrder="stroke" stroke="#19251b66" strokeWidth="2">{n.label||'Подпись'}</text>:line?<g><rect x="0" y={n.h/2-7} width={n.w} height="14" rx="2" fill={n.kind==='wall'?'#343f37':n.kind==='window'?'#76b6bd':n.open?'#64705a':'#9d7b4f'} stroke={n.kind==='window'?'#c1e2d8':'#b7af87'} strokeWidth="2" opacity={n.open?.5:1}/>{n.kind==='door'&&<><path d={'M 0 '+n.h/2+' V '+(n.h/2-n.w)+' A '+n.w+' '+n.w+' 0 0 1 '+n.w+' '+n.h/2} fill="none" stroke="#cebc8c" strokeWidth="2" strokeDasharray="5 4" opacity=".5"/><path d={n.open?'M 0 '+n.h/2+' v '+(-n.w):'M 0 '+n.h/2+' H '+n.w} stroke="#c5a36b" strokeWidth="7"/></>}</g>:n.shape==='polygon'&&n.points?<polygon points={n.points.map(p=>p.x+','+p.y).join(' ')} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2} strokeLinejoin="round"/>:n.shape==='ellipse'?<ellipse cx={n.w/2} cy={n.h/2} rx={n.w/2} ry={n.h/2} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2}/>:<rect width={n.w} height={n.h} fill={fill} stroke={n.solid?'#303e34':'#9aab781f'} strokeWidth={n.solid?16:2} strokeLinejoin="round"/>}
  </g>;}
-export default function MapArtwork({document:doc,prefix='map-art',onElement}:{document:MapDocument;prefix?:string;onElement?:(node:MapElement)=>React.SVGProps<SVGGElement>}){return <g className="map-artwork"><ArtworkDefs prefix={prefix}/><rect width="1800" height="1200" fill={doc.background} fillOpacity={doc.useSceneImage?0:1}/>{doc.layers.filter(l=>l.visible).map(layer=><g key={layer.id} data-layer={layer.id}>{doc.elements.filter(n=>n.layerId===layer.id).map(n=><g key={n.id} data-map-element={n.id} {...onElement?.(n)}><ElementArtwork node={n} prefix={prefix}/></g>)}</g>)}</g>;}
+export default function MapArtwork({document:doc,prefix='map-art',onElement,floorOnly=false}:{document:MapDocument;prefix?:string;onElement?:(node:MapElement)=>React.SVGProps<SVGGElement>;floorOnly?:boolean}){
+ const {width,height}=mapSize(doc);
+ return <g className="map-artwork"><ArtworkDefs prefix={prefix}/>
+  <rect width={width} height={height} fill={doc.background} fillOpacity={doc.useSceneImage?0:1}/>
+  {doc.layers.filter(l=>l.visible).map(layer=><g key={layer.id} data-layer={layer.id} opacity={layer.opacity}>
+   {doc.elements.filter(n=>n.layerId===layer.id&&(!floorOnly||['room','corridor','terrain','image','stroke'].includes(n.kind))).map(n=>
+    <g key={n.id} data-map-element={n.id} {...onElement?.(n)}><ElementArtwork node={n} prefix={prefix}/></g>)}
+  </g>)}
+ </g>;
+}

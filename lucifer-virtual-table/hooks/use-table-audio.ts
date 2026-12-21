@@ -2,6 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {isBuiltInSound} from '../lib/game/assets';
+import {HttpFailure,retryTransfer} from '../lib/client/http';
 
 function makeWeather(context: AudioContext, sound: string) {
   const buffer = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
@@ -77,9 +78,12 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
         if (!buffer) {
           if (weather) buffer = makeWeather(context, sound);
           else {
-            const response = await fetch(sound, {signal: controller.signal});
-            if (!response.ok) throw new Error('Файл недоступен');
-            buffer = await context.decodeAudioData(await response.arrayBuffer());
+            const bytes=await retryTransfer(async()=>{
+              const response=await fetch(sound,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20_000)])});
+              if(!response.ok)throw new HttpFailure('Звук кампании недоступен',response.status);
+              return response.arrayBuffer();
+            },controller.signal);
+            buffer = await context.decodeAudioData(bytes);
           }
         }
         if (controller.signal.aborted || !buffer.duration) return;
@@ -98,10 +102,10 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
         const elapsed = startedAt ? Math.max(0, Date.now() - startedAt) / 1000 : 0;
         source.start(0, elapsed % buffer.duration);
         setPlaying(sound);
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted) {
           setPlaying('');
-          notify('Не удалось воспроизвести звук кампании. Проверьте формат файла.');
+          notify(error instanceof DOMException&&error.name==='EncodingError'?'Браузер не смог прочитать формат звука':error instanceof Error?error.message:'Не удалось воспроизвести звук кампании');
         }
       }
     }

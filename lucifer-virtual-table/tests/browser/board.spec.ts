@@ -1,4 +1,27 @@
 import {test,expect} from '@playwright/test';
+test('day and night controls fit a phone and do not change the authored lighting in the editor',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.setViewportSize({width:360,height:860});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ const board=page.locator('.board');
+ const tools=await board.locator('.map-tools').boundingBox();
+ const modes=await board.locator('.board-display').boundingBox();
+ expect(modes!.x).toBeGreaterThan(tools!.x+tools!.width);
+ await board.getByRole('button',{name:'Ночь',exact:true}).click();
+ await expect(board.locator('.moon-shadow')).toHaveCSS('transition-property','none');
+ await expect(board.locator('.moon-shadow')).toHaveCSS('opacity','0.87');
+ await page.setViewportSize({width:1440,height:960});
+ await page.getByRole('button',{name:'Редактор карт',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Редактор карт'});
+ await expect(editor.locator('.scene-lighting')).toBeAttached();
+ await expect(editor.locator('.moon-shadow')).toHaveCount(0);
+ await editor.getByRole('button',{name:'Закрыть окно'}).click();
+ await page.getByRole('button',{name:'Карта региона',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'День',exact:true}).click();
+ await expect(board).toHaveAttribute('data-time','day');
+});
+
 test('selection stays centred on its token over time and zoom',async({page})=>{
  await page.goto('/table?demo=1');await page.locator('.app-shell[data-ready="true"]').waitFor();
  await page.locator('[data-token="aelin"]').click();

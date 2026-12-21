@@ -9,7 +9,7 @@ dff09cc6f6764734d20fdba65a07a041613697ca
 https://github.com/5e-bits/5e-srd-api
 The repository's MIT license is reproduced in 5e-bits-LICENSE.md.
 
-Changes by Lucifer Virtual Table: JSON normalization, selected Russian display
+Changes by Lucifer Virtual Table: JSON normalization, Russian catalog and action display
 labels, conversion to map units, and implementation of executable game actions.
 Source descriptions are retained in English. No source illustrations are copied.
 This is an independent virtual tabletop, not an official Wizards of the Coast product.

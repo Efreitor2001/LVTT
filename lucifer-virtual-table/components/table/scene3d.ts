@@ -6,18 +6,28 @@ import type {AreaTemplate} from '../../lib/game/combat-types';
 import type {Scene,Token} from '../../lib/game/types';
 import type {MapElement} from '../../lib/game/map-document';
 import {elementVertices} from '../../lib/game/map-document';
+import {exploredStrips} from '../../lib/game/exploration';
 import {visionPolygon,visionSources} from '../../lib/game/vision';
+import {mapDrawings} from '../../lib/game/drawings';
+import {mapSize} from '../../lib/game/map-space';
 export const SCALE=60;
 export const xyz=(x:number,y:number,height=0)=>new T.Vector3(x/SCALE-15,height,y/SCALE-10);
 const colors:Record<string,string>={stone:'#747d6c',wood:'#8c6b46',marble:'#b5b69d',earth:'#6d5941',grass:'#667b4f',water:'#477d86',sand:'#b5a779',lava:'#d2783e',dark:'#35483d'};
-export type FogContext={texture:T.CanvasTexture;enabled:boolean};
+export type FogContext={texture:T.CanvasTexture;enabled:boolean;origin:T.Vector2;size:T.Vector2};
 export function fogTexture(scene:Scene,userId:string,gm:boolean):FogContext{
- const canvas=document.createElement('canvas');canvas.width=900;canvas.height=600;const ctx=canvas.getContext('2d')!;ctx.scale(.5,.5);ctx.fillStyle=scene.fog&&!gm?'black':'white';ctx.fillRect(0,0,1800,1200);
+ const {width,height}=mapSize(scene.mapData),scale=Math.min(.5,1200/Math.max(width,height)),canvas=document.createElement('canvas');
+ canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
+ const ctx=canvas.getContext('2d')!;ctx.scale(canvas.width/width,canvas.height/height);
+ ctx.fillStyle=scene.fog&&!gm?'black':'white';ctx.fillRect(0,0,width,height);
+ if(!gm&&scene.rememberFog){
+  ctx.fillStyle='#767676';
+  for(const strip of exploredStrips(scene,userId))ctx.fillRect(strip.x,strip.y,strip.width,strip.height);
+ }
  if(scene.fog&&!gm&&(scene.visionMode??'shared')!=='manual'){ctx.fillStyle='white';for(const token of visionSources(scene,userId)){const p=visionPolygon(scene,token);ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v.x,v.y):ctx.moveTo(v.x,v.y));ctx.closePath();ctx.fill();}}
- if(!gm)for(const d of scene.drawings){if(d.kind==='fog'){ctx.fillStyle='black';ctx.fillRect(Math.min(d.x,d.x2),Math.min(d.y,d.y2),Math.abs(d.x2-d.x),Math.abs(d.y2-d.y));}else if(d.kind==='reveal'){ctx.fillStyle='white';ctx.beginPath();ctx.arc(d.x,d.y,Math.hypot(d.x2-d.x,d.y2-d.y),0,Math.PI*2);ctx.fill();}}
- const texture=new T.CanvasTexture(canvas);texture.minFilter=T.LinearFilter;return {texture,enabled:!gm};
+ if(!gm)for(const d of mapDrawings(scene)){if(d.kind==='fog'){ctx.fillStyle='black';ctx.fillRect(Math.min(d.x,d.x2),Math.min(d.y,d.y2),Math.abs(d.x2-d.x),Math.abs(d.y2-d.y));}else if(d.kind==='reveal'){ctx.fillStyle='white';ctx.beginPath();ctx.arc(d.x,d.y,Math.hypot(d.x2-d.x,d.y2-d.y),0,Math.PI*2);ctx.fill();}}
+ const texture=new T.CanvasTexture(canvas);texture.minFilter=T.LinearFilter;return {texture,enabled:!gm,origin:new T.Vector2(-15,-10),size:new T.Vector2(width/SCALE,height/SCALE)};
 }
-export function fogMaterial(material:T.MeshStandardMaterial,fog:FogContext){if(!fog.enabled)return material;material.onBeforeCompile=shader=>{shader.uniforms.lvtFog={value:fog.texture};shader.vertexShader='varying vec3 lvtWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nlvtWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='uniform sampler2D lvtFog;\nvarying vec3 lvtWorld;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>','vec2 lvtUv=vec2((lvtWorld.x+15.0)/30.0,1.0-(lvtWorld.z+10.0)/20.0);float lvtVisibility=texture2D(lvtFog,lvtUv).r;gl_FragColor.rgb=mix(vec3(0.025,0.045,0.035),gl_FragColor.rgb,smoothstep(0.25,0.75,lvtVisibility));\n#include <dithering_fragment>');};return material;}
+export function fogMaterial(material:T.MeshStandardMaterial,fog:FogContext){if(!fog.enabled)return material;material.onBeforeCompile=shader=>{shader.uniforms.lvtFog={value:fog.texture};shader.uniforms.lvtFogSize={value:fog.size};shader.uniforms.lvtFogOrigin={value:fog.origin};shader.vertexShader='varying vec3 lvtWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nlvtWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='uniform sampler2D lvtFog;\nuniform vec2 lvtFogSize;uniform vec2 lvtFogOrigin;\nvarying vec3 lvtWorld;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>','vec2 lvtUv=vec2((lvtWorld.x-lvtFogOrigin.x)/lvtFogSize.x,1.0-(lvtWorld.z-lvtFogOrigin.y)/lvtFogSize.y);float lvtVisibility=texture2D(lvtFog,lvtUv).r;gl_FragColor.rgb=mix(vec3(0.025,0.045,0.035),gl_FragColor.rgb,smoothstep(0.25,0.75,lvtVisibility));\n#include <dithering_fragment>');};return material;}
 function material(color:string,fog:FogContext){const wood=['#80613d','#594732','#8c6b46','#a48555','#a18453','#b49a68'].includes(color),leaf=['#6b844b','#789357'].includes(color),cloth=['#78968d','#d1d1ae','#95675d','#865b59'].includes(color);return fogMaterial(texturedMaterial(color,leaf?'leaf':wood?'wood':cloth?'cloth':'stone'),fog);}
 function box(group:T.Group,w:number,h:number,d:number,color:string,fog:FogContext,x=0,y=h/2,z=0){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material(color,fog));mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;}
 function cylinder(group:T.Group,r:number,h:number,color:string,fog:FogContext,x=0,y=h/2,z=0,r2=r){const mesh=new T.Mesh(new T.CylinderGeometry(r2,r,h,12),material(color,fog));mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;}
@@ -50,8 +60,21 @@ export function makeObject(n:MapElement,fog:FogContext,scene:Scene){const g=new 
  default:box(g,.85,.7,.85,brown,fog);for(const y of [.06,.64])box(g,.9,.05,.9,light,fog,0,y);break;
  }return g;}
 export function makeFloor(n:MapElement,fog:FogContext){const points=elementVertices(n),contour=points.map(p=>new T.Vector2(p.x/SCALE-15,p.y/SCALE-10)),triangles=T.ShapeUtils.triangulateShape(contour,[]),positions:number[]=[];for(const tri of triangles)for(const index of tri){const p=contour[index];positions.push(p.x,.02,p.y);}const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.computeVertexNormals();geometry.setAttribute('uv',new T.Float32BufferAttribute(positions.flatMap((_,i)=>i%3===0?[positions[i]/2,positions[i+2]/2]:[]),2));const m=fogMaterial(texturedMaterial(colors[n.material]??colors.stone,n.material),fog);m.side=T.DoubleSide;if(n.material==='water'){m.metalness=.35;m.roughness=.25;}if(n.material==='lava'){m.emissive.set('#ae4822');m.emissiveIntensity=.4;}const mesh=new T.Mesh(geometry,m);mesh.receiveShadow=true;return mesh;}
-export function makeLabel(text:string,color='#eadbb4'){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#12221ee6';ctx.beginPath();ctx.roundRect(5,5,502,86,12);ctx.fill();ctx.font='38px sans-serif';ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text.slice(0,32),256,48,470);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthTest:false}));sprite.scale.set(2.6,.4875,1);return sprite;}
-export function makeToken(token:Token,_textureLoader:unknown,gm:boolean){const g=new T.Group();g.userData.tokenId=token.id;const ring=new T.Mesh(new T.CylinderGeometry(.48,.52,.12,40),new T.MeshStandardMaterial({color:token.color,metalness:.5,roughness:.35,transparent:token.hidden,opacity:token.hidden?.4:1}));ring.castShadow=true;g.add(ring);const pawn=new T.Mesh(new T.CylinderGeometry(.37,.4,.13,40),new T.MeshStandardMaterial({color:'#273c32',roughness:.7}));pawn.position.y=.12;g.add(pawn);imageTexture(portraitForToken(token),256,{aspect:1,fit:'cover'}).then(texture=>{if(g.userData.disposed||g.userData.modelId){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;const face=new T.Mesh(new T.CircleGeometry(.37,40),new T.MeshStandardMaterial({map:texture,roughness:.8,side:T.DoubleSide}));face.rotation.x=-Math.PI/2;face.position.y=.195;face.userData.portrait=true;g.add(face);}).catch(()=>{});const label=makeLabel(token.name);label.position.y=.8;g.add(label);g.position.copy(xyz(token.x,token.y,.09));g.visible=gm||!token.hidden;g.traverse(n=>{n.userData.tokenId=token.id;});return g;}
+export function makeLabel(text:string,color='#fff0d8'){
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
+ const name=text.slice(0,32),font='600 44px "Segoe UI", sans-serif';
+ ctx.font=font;
+ canvas.width=Math.min(512,Math.ceil(ctx.measureText(name).width)+48);
+ canvas.height=96;
+ ctx.fillStyle='#101828ed';ctx.beginPath();ctx.roundRect(4,5,canvas.width-8,86,16);ctx.fill();
+ ctx.font=font;ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillText(name,canvas.width/2,48,canvas.width-40);
+ const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+ const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));
+ sprite.scale.set(canvas.width/196,96/196,1);
+ return sprite;
+}
+export function makeToken(token:Token,redraw:()=>void,gm:boolean){const g=new T.Group();g.userData.tokenId=token.id;const ring=new T.Mesh(new T.CylinderGeometry(.48,.52,.12,40),new T.MeshStandardMaterial({color:token.color,metalness:.5,roughness:.35,transparent:token.hidden,opacity:token.hidden?.4:1}));ring.castShadow=true;g.add(ring);const pawn=new T.Mesh(new T.CylinderGeometry(.37,.4,.13,40),new T.MeshStandardMaterial({color:'#273c32',roughness:.7}));pawn.position.y=.12;g.add(pawn);imageTexture(portraitForToken(token),256,{aspect:1,fit:'cover'}).then(texture=>{if(g.userData.disposed||g.userData.modelId){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;const face=new T.Mesh(new T.CircleGeometry(.37,40),new T.MeshStandardMaterial({map:texture,roughness:.8,side:T.DoubleSide}));face.rotation.x=-Math.PI/2;face.position.y=.195;face.userData.portrait=true;g.add(face);redraw();}).catch(()=>{});const label=makeLabel(token.name);label.position.y=.8;g.add(label);g.position.copy(xyz(token.x,token.y,.09));g.visible=gm||!token.hidden;g.traverse(n=>{n.userData.tokenId=token.id;});return g;}
 
 export function makeAreaOverlay(area:AreaTemplate,color:string,opacity=.24){
  const points=area.points??Array.from({length:64},(_,i)=>{const angle=i*Math.PI/32;return {x:area.origin.x+Math.cos(angle)*area.size,y:area.origin.y+Math.sin(angle)*area.size};});

@@ -3,6 +3,9 @@ import type {MapElement} from './map-document';
 import type {Scene} from './types';
 import {feetToScene, sceneDistanceScale} from './area';
 
+export const timeOfDaySchema = z.enum(['day', 'night']);
+export type TimeOfDay = z.infer<typeof timeOfDaySchema>;
+
 export const lightColor = z.string().regex(/^#[a-f\d]{6}$/i);
 export const sceneLightingSchema = z.object({color: lightColor, intensity: z.number().min(0).max(2)});
 export const sourceLightingSchema = z.object({

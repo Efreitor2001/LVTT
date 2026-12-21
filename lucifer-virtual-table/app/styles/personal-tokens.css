@@ -1,0 +1,102 @@
+.personal-tokens {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.personal-tokens .account-notice { margin: 0; }
+
+.personal-token-form,
+.personal-token-card {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a8b18c28;
+  border-radius: 8px;
+  background: #1c2823;
+}
+
+.personal-token-form {
+  max-width: 690px;
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+}
+
+.personal-token-form label {
+  display: grid;
+  gap: 7px;
+  font-weight: 600;
+}
+
+.personal-token-form label small,
+.personal-token-description small,
+.personal-token-file-status {
+  color: #a0b09d;
+  font-weight: 400;
+}
+
+.personal-token-files,
+.personal-token-grid {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+
+.personal-token-files { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.personal-token-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+
+.personal-token-card,
+.personal-token-actions,
+.personal-token-actions > span,
+.personal-token-file-status,
+.personal-token-card-actions,
+.personal-token-delete,
+.personal-token-picker-choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.personal-token-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.personal-token-actions > span { margin-right: auto; }
+.personal-token-card { flex-wrap: wrap; padding: 11px; }
+.personal-token-card-actions { gap: 1px; }
+.personal-token-delete { justify-content: end; flex-wrap: wrap; width: 100%; }
+
+.personal-token-description,
+.personal-token-picker-choice label {
+  min-width: 0;
+  flex: 1;
+}
+
+.personal-token-description {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.personal-token-thumbnail {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid #8d9f7e55;
+  border-radius: 8px;
+  background: #171f1c;
+  color: #acc3a4;
+}
+
+.personal-token-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.personal-token-file-status span { overflow-wrap: anywhere; }
+.personal-token-picker { display: grid; gap: 12px; }
+
+@media (max-width: 600px) {
+  .personal-token-files { grid-template-columns: 1fr; }
+}

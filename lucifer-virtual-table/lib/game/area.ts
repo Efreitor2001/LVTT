@@ -1,15 +1,19 @@
 import type {AreaTemplate, BattleAction, BattlePoint} from './combat-types';
+import {mapSize} from './map-space';
+import {gridStepPixels} from './grid';
 import type {Scene} from './types';
 import {segmentClear} from './vision';
 
 export function feetToScene(scene: Pick<Scene, 'unit' | 'distance'>, feet: number) {
   if (/^(ft\.?|feet|foot|фут\p{L}*)$/iu.test(scene.unit)) return feet;
+  if (/^(km|км)$/iu.test(scene.unit)) return feet * .0003;
+  if (/^(mi\.?|mile\p{L}*|мил\p{L}*)$/iu.test(scene.unit)) return feet / 5280;
   if (/^(кл\.?|клет\p{L}*)$/iu.test(scene.unit)) return feet / 5 * scene.distance;
   return feet * .3;
 }
 
 export function sceneDistanceScale(scene: Scene) {
-  return scene.gridSize / scene.distance * (scene.grid === 'hex' ? Math.sqrt(3) : 1);
+  return gridStepPixels(scene.grid,scene.gridSize) / scene.distance;
 }
 
 export function needsAreaPoint(action: Pick<BattleAction, 'range' | 'shape'>) {
@@ -50,6 +54,7 @@ export function areaContains(area: AreaTemplate, point: BattlePoint) {
 }
 
 export function areaCoverage(scene: Scene, area: AreaTemplate) {
+  const {width,height}=mapSize(scene.mapData);
   const {origin,size} = area;
   const clear = (from: BattlePoint, to: BattlePoint) => segmentClear(scene, from, to, 'movement');
   if (!area.spreadsAroundCorners) return (point: BattlePoint) => areaContains(area,point) && clear(origin,point);
@@ -66,7 +71,7 @@ export function areaCoverage(scene: Scene, area: AreaTemplate) {
         if (Math.hypot(endpoint.x - origin.x,endpoint.y - origin.y) > size + 1) continue;
         for (const dx of [-.1,.1]) for (const dy of [-.1,.1]) {
           const point = {x:endpoint.x+dx,y:endpoint.y+dy};
-          if (point.x < 0 || point.x > 1800 || point.y < 0 || point.y > 1200 || !areaContains(area,point)) continue;
+          if (point.x < 0 || point.x > width || point.y < 0 || point.y > height || !areaContains(area,point)) continue;
           pending.set(point.x+','+point.y,{point,distance:Infinity});
         }
       }

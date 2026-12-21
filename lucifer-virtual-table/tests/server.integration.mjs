@@ -6,7 +6,7 @@ const sessions=new Map();
 async function register(user){const r=await fetch(base+'/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:user+'@example.test',password:'Integration-strong-password-2026',name:user})});assert.equal(r.status,201);sessions.set(user,r.headers.get('set-cookie').split(';')[0]);}
 for(const id of [gm,player,stranger])await register(id);
 async function call(user,path,method='GET',data){const r=await fetch(base+'/api/'+path,{method,headers:{Cookie:sessions.get(user),'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});return {status:r.status,data:await r.json()};}
-const gmId=(await call(gm,'profile')).data;const profileResponse=await fetch(base+'/api/profile',{headers:{Cookie:sessions.get(gm)}});assert.equal(profileResponse.status,200);
+const profileResponse=await fetch(base+'/api/profile',{headers:{Cookie:sessions.get(gm)}});assert.equal(profileResponse.status,200);
 const created=await call(gm,'worlds','POST',{title:'Isolated integration campaign'});assert.equal(created.status,201);const id=created.data.id;
 try{
  assert.equal((await call(player,'worlds/'+id)).status,403);
@@ -31,5 +31,33 @@ try{
  const other=(await call(stranger,'worlds')).data;assert.ok(!other.worlds.some(w=>w.id===id));
  await command({type:'pause'});assert.equal((await call(player,'worlds/'+id+'/command','POST',{version:snapshot.version,command:{type:'move',id:'aelin',x:1,y:1}})).status,403);
  await command({type:'scene.update',patch:{fog:true,visionMode:'manual'}});assert.equal((await call(player,'worlds/'+id)).data.state.scenes[0].tokens.length,1);
- console.log('PASS: 25 multi-user API assertions (membership, ownership, secret filtering, shared rolls, pause, fog, isolation).');
+ const events='worlds/'+id+'/events';
+ const send=(sender,event)=>call(sender,events,'POST',{id:crypto.randomUUID(),...event});
+ const privateNote=await send(gm,{kind:'chat',recipientId:playerId,text:'Between the GM and one player'});
+ assert.equal(privateNote.status,201);
+ const blind=await send(player,{kind:'roll',blind:true,formula:'1d20+117'});
+ assert.equal(blind.status,201);
+ assert.deepEqual(blind.data.event.data,{blind:true});
+ assert.equal((await send(gm,{kind:'chat',recipientId:crypto.randomUUID(),text:'Do not make this public'})).status,409);
+ const otherInvite=await call(gm,'worlds/'+id+'/invite','POST',{});
+ assert.equal((await call(stranger,'join','POST',{token:otherInvite.data.token})).status,200);
+ for(let i=0;i<104;i++){
+  const sent=await send(i%2?player:gm,{kind:'chat',text:'Public message '+i});
+  assert.equal(sent.status,201);
+ }
+ for(const person of [gm,player,stranger]){
+  const recent=(await call(person,'worlds/'+id)).data.events;
+  assert.equal(recent.length,100);
+  const older=(await call(person,events+'?before='+recent[0].id)).data.events;
+  const all=[...older,...recent];
+  assert.equal(all.length,person===gm?108:person===player?107:105);
+  assert.equal(new Set(all.map(e=>e.id)).size,all.length);
+  assert.equal(all.some(e=>e.id===privateNote.data.event.id),person!==stranger);
+  assert.equal(all.some(e=>e.id===secretId),person===gm);
+  const result=all.find(e=>e.id===blind.data.event.id);
+  if(person===gm)assert.ok(result.data.roll.total>117);
+  else if(person===player)assert.deepEqual(result.data,{blind:true});
+  else assert.equal(result,undefined);
+ }
+ console.log('PASS: multi-user API, ownership, pause, fog, plus private history across 100-message pages.');
 }finally{assert.equal((await call(gm,'worlds/'+id,'DELETE')).status,200);}

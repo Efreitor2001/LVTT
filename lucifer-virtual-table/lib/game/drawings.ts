@@ -1,5 +1,10 @@
 import type {BattlePoint} from './combat-types';
-import type {Drawing} from './types';
+import type {Drawing,Scene} from './types';
+
+export function mapDrawings(scene:Pick<Scene,'drawings'|'mapData'>):Drawing[]{
+ const regions=scene.mapData?.fogRegions;
+ return regions?.length?[...regions,...scene.drawings]:scene.drawings;
+}
 
 export const drawingNames: Record<Drawing['kind'], string> = {
   line: 'Линия', circle: 'Шаблон области', fog: 'Скрытая область', reveal: 'Открытая область',

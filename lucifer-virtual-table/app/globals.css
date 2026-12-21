@@ -2,9 +2,11 @@
 @import './styles/table.css';
 @import './styles/dialogs.css';
 @import './styles/account.css';
+@import './styles/personal-tokens.css';
 @import './styles/auth.css';
 @import './styles/battle.css';
 @import './styles/responsive.css';
+@import './styles/session.css';
 
 @import "./styles/map-editor.css";
 @import "./styles/home.css";
