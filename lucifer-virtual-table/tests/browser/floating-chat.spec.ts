@@ -48,3 +48,31 @@ test('chat detaches, moves, resizes and docks with its draft and messages',async
  await expect(input).toHaveValue('Черновик');
  await expect(page.getByText('Сообщение из окна')).toBeVisible();
 });
+
+test('keyboard controls keep the smallest chat usable and remember its position',async({page})=>{
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ const detach=page.getByRole('button',{name:'Открепить чат'});
+ await detach.click();
+ const chat=page.getByRole('region',{name:'Плавающий чат'});
+ const grip=chat.getByRole('button',{name:'Переместить чат стрелками'});
+ await expect(grip).toBeFocused();
+ const initial=(await chat.boundingBox())!;
+ await grip.press('ArrowLeft');
+ await grip.press('Shift+ArrowDown');
+ const resize=chat.getByRole('button',{name:'Изменить размер чата'});
+ for(let i=0;i<8;i++){
+  await resize.press('Shift+ArrowLeft');
+  await resize.press('Shift+ArrowUp');
+ }
+ const compact={x:initial.x-8,y:initial.y+32,width:280,height:200};
+ expect(await chat.boundingBox()).toEqual(compact);
+ await expect(chat.getByRole('textbox')).toBeInViewport({ratio:1});
+ await chat.getByRole('textbox').fill('Короткое сообщение');
+ await chat.getByRole('button',{name:'Отправить сообщение'}).click();
+ await expect(chat.getByText('Короткое сообщение')).toBeInViewport({ratio:1});
+ await chat.getByRole('button',{name:'Вернуть чат в панель'}).click();
+ await expect(detach).toBeFocused();
+ await detach.click();
+ expect(await chat.boundingBox()).toEqual(compact);
+});

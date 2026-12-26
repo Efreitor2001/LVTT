@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
-import {ArrowRight, Dices, Flame, Map, Play, Swords, Users} from 'lucide-react';
+import {ArrowRight, LogIn, Play, Plus} from 'lucide-react';
+import Brand from '../components/Brand';
 import {getCurrentUser} from '../lib/server/auth';
 import {invitationPath, worldPath} from '../lib/table-routes';
 
 const news = [
-  {icon: Swords, title: 'Когда здоровье на нуле', text: 'Спасброски от смерти, стабилизация и последствия добивающих ударов по D&D 5e.'},
-  {icon: Map, title: 'Больше контроля над картой', text: 'Видимые области способностей, ластик для тумана войны и настраиваемое освещение.'},
-  {icon: Users, title: 'Один стол для всей группы', text: 'Вход по приглашению, общая звуковая атмосфера и загрузка своих токенов.'},
+  {title: 'Когда здоровье на нуле', text: 'Спасброски от смерти, стабилизация и последствия добивающих ударов по D&D 5e.'},
+  {title: 'Больше контроля над картой', text: 'Видимые области способностей, ластик для тумана войны и настраиваемое освещение.'},
+  {title: 'Один стол для всей группы', text: 'Вход по приглашению, общая звуковая атмосфера и загрузка своих токенов.'},
 ];
 
 export default async function Home({searchParams}: {
@@ -23,33 +24,29 @@ export default async function Home({searchParams}: {
   return (
     <div className="home-page">
       <header className="home-nav">
-        <Link className="table-brand" href="/">
-          <span className="table-brand-icon"><Flame size={21}/></span>
-          <span>Lucifer <strong>VTT</strong></span>
-        </Link>
+        <Brand/>
         <nav aria-label="Главная навигация">
           <Link href="/table?demo=1">Демо</Link>
           <a href="#news">Новости</a>
         </nav>
-        <Link className="home-account" href={account}>{user ? 'Мои кампании' : 'Войти'}<ArrowRight size={16}/></Link>
+        <Link className="home-account" href={account}><LogIn size={17}/>{user ? 'Мои кампании' : 'Войти'}</Link>
       </header>
       <main>
         <section className="home-hero" aria-labelledby="home-title">
           <div className="home-container home-hero-content">
-            <span className="home-kicker"><Dices size={17}/> Виртуальный игровой стол</span>
-            <h1 id="home-title">Соберите группу.<br/><em>Откройте карту.</em></h1>
-            <p>Ведите кампании, бросайте кости и играйте с друзьями на общих 2D- и 3D-картах.</p>
+            <h1 id="home-title">Соберите группу.<br/>Откройте карту.</h1>
+            <p>Виртуальный стол для ролевых игр. Ведите кампании, бросайте кости и играйте с друзьями на 2D- и 3D-картах.</p>
             <div className="home-actions">
-              <Link href="/table?demo=1" className="home-primary"><Play size={17}/>Открыть демо</Link>
-              <Link href={account} className="home-secondary">{user ? 'Мои кампании' : 'Войти в аккаунт'}<ArrowRight size={17}/></Link>
+              <Link href="/table?demo=1" className="primary"><Play size={17} fill="currentColor"/>Открыть демо</Link>
+              <Link href="/table?setup=1" className="secondary"><Plus size={19}/>Создать кампанию</Link>
             </div>
           </div>
         </section>
         <section className="home-container home-news" id="news" aria-labelledby="news-title">
           <div className="home-section-heading"><h2 id="news-title">Новости стола</h2><time dateTime="2026-12-13">13 декабря 2026</time></div>
           <div className="home-news-grid">
-            {news.map(({icon: Icon, title, text}) => (
-              <article key={title}><Icon size={21}/><h3>{title}</h3><p>{text}</p></article>
+            {news.map(({title, text}) => (
+              <article key={title}><div className="chapter-art" aria-hidden="true"/><h3>{title}</h3><p>{text}</p></article>
             ))}
           </div>
         </section>

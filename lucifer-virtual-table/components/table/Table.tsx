@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Brand from '../Brand';
 import {useRouter} from 'next/navigation';
 import { useCallback,useEffect,useRef,useState ,useLayoutEffect} from 'react';
 import {
@@ -45,7 +46,7 @@ import {uploadCampaignAsset} from '../../lib/client/assets';
 import {responseJson,retryTransfer} from '../../lib/client/http';
 import {useTableAudio} from '../../hooks/use-table-audio';
 import {useDiceAudio} from '../../hooks/use-dice-audio';
-import {Coins} from 'lucide-react';
+import {Coins, Hammer, MessagesSquare} from 'lucide-react';
 import {Workshop} from './Workshop';
 import {HeroLibrary} from '../account/HeroLibrary';
 import {Treasury} from './Treasury';
@@ -393,13 +394,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      {!isDemo&&historyPage.before&&<button className="secondary full" type="button" disabled={historyBusy} onClick={()=>void moreHistory()}>Более ранние сообщения</button>}
      {timeline.length === 0 && (
       <div className="empty-panel">
-       <svg viewBox="0 0 150 90" aria-hidden="true" fill="none" stroke="currentColor" strokeLinejoin="round">
-        <g opacity=".38"><circle cx="75" cy="45" r="34"/><circle cx="75" cy="45" r="40" strokeDasharray="1 5"/>
-         <path d="M3 45h34m76 0h34M75 2v12m0 62v12"/></g>
-        <path d="M75 18 99 32v26L75 72 51 58V32z" fill="#1c253b" strokeWidth="1.6"/>
-        <path d="M75 18 57 55h36zM51 32l24-3 24 3M51 58l6-3 18 17 18-17 6 3M51 32l6 23m42-23-6 23"/>
-        <path fill="currentColor" d="m75 36 2 6 5 2-5 2-2 6-2-6-5-2 5-2zM23 41l3 4-3 4-3-4zm104 0 3 4-3 4-3-4z"/>
-       </svg>
+       <MessagesSquare size={36} strokeWidth={1.5} aria-hidden="true"/>
        <div><h3>Пока нет событий</h3><p>Здесь появятся сообщения и броски.</p></div>
       </div>
      )}
@@ -513,10 +508,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     >
      {compactSidebar ? <X size={20}/> : <Menu size={20}/>}
     </button>
-    <Link className="table-brand" href="/" aria-label="Lucifer Virtual Table" title="Lucifer Virtual Table">
-     <span className="table-brand-icon"><Flame size={21}/></span>
-     <span>Lucifer <strong>VTT</strong></span>
-    </Link>
+    <Brand/>
     <button
      className="icon-button desktop-sidebar-toggle"
      aria-label={sidebar ? 'Свернуть панель кампании' : 'Показать панель кампании'}
@@ -532,6 +524,22 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      <span>{world.title}</span>
      <ChevronDown size={14}/>
     </button>
+    <div className={'room-bar ' + (isDemo ? 'demo-room' : 'shared-room')}>
+     {connected ? <Users size={17}/> : <WifiOff size={17}/>}
+     <div className="room-details">
+      <strong>{isDemo ? 'Локальное демо' : 'Общая комната'}</strong>
+      <span className="connection">
+       {isDemo ? 'В демо у каждого браузера свой стол.' : !connected ? 'Переподключение…' : pending ? 'Сохранение…' : room.online ? 'Все изменения сохранены' : 'Подключаем синхронизацию…'}
+      </span>
+     </div>
+     {isDemo ? (
+      <button className="secondary" aria-label="Создать общую кампанию" onClick={beginShared}><Plus size={16}/>Создать кампанию</button>
+     ) : (
+      <button className="icon-button" aria-label="Скопировать ссылку комнаты" title="Ссылка для действующих участников" onClick={() => void copy(location.origin + worldPath(world.id))}>
+       <Copy size={16}/>
+      </button>
+     )}
+    </div>
     <div className="topbar-actions">
      {gm&&proposals.length>0&&<button className="secondary check-notification" title="Рассмотреть предложения" aria-label="Открыть предложения" onClick={showRulings}><ClipboardCheck size={15}/>{proposals.length}</button>}
      {unread>0&&<button type="button" className="secondary check-notification" aria-label={'Непрочитанные ЛС · '+unread} onClick={()=>{chatScroll.current=0;setChatFloating(true);if(log.current)positionChat(log.current);}}><MessageSquare size={15}/>{unread}</button>}
@@ -606,7 +614,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      <div className="section-heading"><h2 id="tools-heading">Инструменты</h2></div>
      <div className="sidebar-links">
       <button onClick={() => setModal('catalog')}><Library size={17}/>Каталог SRD</button>
-      {gm&&state.system.id==='d20'&&<button onClick={()=>setModal('workshop')}><Coins size={17}/>Мастерская ведущего</button>}
+      {gm&&state.system.id==='d20'&&<button onClick={()=>setModal('workshop')}><Hammer size={17}/>Мастерская ведущего</button>}
       {state.system.id==='d20'&&<button onClick={()=>setModal('treasury')}><Coins size={17}/>Добыча и торговля</button>}
       <button onClick={() => openNote()}><BookOpen size={17}/>Журнал кампании</button>
       <button onClick={() => setModal('dice')}><Dices size={17}/>Библиотека костей</button>
@@ -675,8 +683,9 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       <h1>{scene.name}</h1>
       {scene.subtitle && <p>{scene.subtitle}</p>}
      </div>
-     {gm && (
-      <div className="table-heading-actions">
+     <div className="table-heading-actions">
+      <SessionBar world={world} scene={scene} uid={uid} region={()=>setModal('region')} overview={()=>{setToast('');setModal('summary');}}/>
+      {gm && (<>
        <button className="secondary scene-editor-button" aria-label="Редактор карт" title="Редактор карт" onClick={() => setModal('map-editor')}>
         <PencilRuler size={16}/><span>Редактор карт</span>
        </button>
@@ -702,30 +711,10 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
          <Settings2 size={17}/>
         </button>
        </div>
-      </div>
-     )}
-    </div>
-
-    <div className="session-strip">
-    <div className={'room-bar ' + (isDemo ? 'demo-room' : 'shared-room')}>
-     {connected ? <Users size={17}/> : <WifiOff size={17}/>}
-     <div className="room-details">
-      <strong>{isDemo ? 'Локальное демо' : 'Общая комната'}</strong>
-      <span className="connection">
-       {isDemo ? 'В демо у каждого браузера свой стол.' : !connected ? 'Переподключение…' : pending ? 'Сохранение…' : room.online ? 'Все изменения сохранены' : 'Подключаем синхронизацию…'}
-      </span>
+      </>)}
      </div>
-     {isDemo ? (
-      <button className="secondary" onClick={beginShared}>Создать общую кампанию</button>
-     ) : (
-      <button className="icon-button" aria-label="Скопировать ссылку комнаты" title="Ссылка для действующих участников" onClick={() => void copy(location.origin + worldPath(world.id))}>
-       <Copy size={16}/>
-      </button>
-     )}
     </div>
 
-    <SessionBar world={world} scene={scene} uid={uid} region={()=>setModal('region')} overview={()=>{setToast('');setModal('summary');}}/>
-    </div>
     <div className="map-frame">
      <Board
       worldId={world.id}

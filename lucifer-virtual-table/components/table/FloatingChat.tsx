@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {Grip,Pin} from 'lucide-react';
 
 type Bounds={left:number;top:number;width:number;height:number};
@@ -19,20 +19,30 @@ function fit(rect:WindowRect,bounds:Bounds):WindowRect {
 }
 
 export default function FloatingChat({open,onDock,children}:{open:boolean;onDock:()=>void;children:ReactNode}) {
- const [rect,setRect]=useState<WindowRect|null>(null);
- const visible=open&&rect!==null;
+ const panel=useRef<HTMLElement>(null);
+ const rect=useRef<WindowRect|null>(null);
  const header=useRef<HTMLButtonElement>(null);
  const gesture=useRef<{pointer:number;mode:GestureMode;x:number;y:number;start:WindowRect}|null>(null);
+
+ function place(next:WindowRect){
+  const node=panel.current;
+  if(!node)return;
+  rect.current=next;
+  node.style.transform=`translate(${next.x}px, ${next.y}px)`;
+  node.style.width=next.width+'px';
+  node.style.height=next.height+'px';
+ }
 
  useLayoutEffect(()=>{
   if(!open)return;
   function keepVisible(){
    const bounds=viewport();
-   setRect(previous=>fit(previous??{
+   place(fit(rect.current??{
     x:bounds.left+bounds.width-445,y:bounds.top+Math.min(130,bounds.height*.15),width:420,height:430,
    },bounds));
   }
   keepVisible();
+  header.current?.focus({preventScroll:true});
   window.addEventListener('resize',keepVisible);
   document.addEventListener('fullscreenchange',keepVisible);
   const view=window.visualViewport;
@@ -47,10 +57,6 @@ export default function FloatingChat({open,onDock,children}:{open:boolean;onDock
   };
  },[open]);
 
- useLayoutEffect(()=>{
-  if(visible)header.current?.focus({preventScroll:true});
- },[visible]);
-
  function adjust(start:WindowRect,mode:GestureMode,dx:number,dy:number) {
   const bounds=viewport();
   if(mode==='move')return fit({...start,x:start.x+dx,y:start.y+dy},bounds);
@@ -59,14 +65,14 @@ export default function FloatingChat({open,onDock,children}:{open:boolean;onDock
  }
 
  function begin(event:PointerEvent<HTMLButtonElement>,mode:GestureMode) {
-  if(event.button!==0||gesture.current||!rect)return;
+  if(event.button!==0||gesture.current||!rect.current)return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  gesture.current={pointer:event.pointerId,mode,x:event.clientX,y:event.clientY,start:rect};
+  gesture.current={pointer:event.pointerId,mode,x:event.clientX,y:event.clientY,start:rect.current};
  }
 
  function move(event:PointerEvent<HTMLButtonElement>) {
   const action=gesture.current;
-  if(action?.pointer===event.pointerId)setRect(adjust(action.start,action.mode,event.clientX-action.x,event.clientY-action.y));
+  if(action?.pointer===event.pointerId)place(adjust(action.start,action.mode,event.clientX-action.x,event.clientY-action.y));
  }
 
  function end(event:PointerEvent<HTMLButtonElement>) {
@@ -76,15 +82,14 @@ export default function FloatingChat({open,onDock,children}:{open:boolean;onDock
  function arrows(event:KeyboardEvent<HTMLButtonElement>,mode:GestureMode) {
   const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
   const direction=directions[event.key];
-  if(!direction||!rect)return;
+  if(!direction||!rect.current)return;
   event.preventDefault();
   const step=event.shiftKey?32:8;
-  setRect(adjust(rect,mode,direction[0]*step,direction[1]*step));
+  place(adjust(rect.current,mode,direction[0]*step,direction[1]*step));
  }
 
- if(!open||!rect)return null;
- return <section className="floating-chat table-ui" id="floating-chat" aria-label="Плавающий чат"
-  style={{left:rect.x,top:rect.y,width:rect.width,height:rect.height}}>
+ if(!open)return null;
+ return <section ref={panel} className="floating-chat table-ui" id="floating-chat" aria-label="Плавающий чат">
   <header className="floating-chat-header">
    <button ref={header} type="button" className="floating-chat-grip" title="Перетащить чат"
     aria-label="Переместить чат стрелками" onKeyDown={event=>arrows(event,'move')}

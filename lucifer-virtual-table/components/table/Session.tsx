@@ -161,9 +161,9 @@ export function SessionBar({region,overview,...props}:OverviewProps&{region:()=>
  const select=choices(props).length>0;
  const recap=props.world.state.journal.findLast(note=>note.category==='recap');
  return <div className="session-bar">
-  <button type="button" className="secondary" onClick={region}><MapIcon size={15}/>Карта региона</button>
-  <button type="button" className={select?'primary':'secondary'} onClick={overview}>
-   {select?<Users size={15}/>:<BookOpen size={15}/>}{select?'Выбрать героя':'Сводка партии'}
+  <button type="button" className="secondary" title="Карта региона" aria-label="Карта региона" onClick={region}><MapIcon size={17}/><span>Карта региона</span></button>
+  <button type="button" className={select?'primary':'secondary'} title={select?'Выбрать героя':'Сводка партии'} aria-label={select?'Выбрать героя':'Сводка партии'} onClick={overview}>
+   {select?<Users size={17}/>:<BookOpen size={17}/>}<span>{select?'Выбрать героя':'Сводка партии'}</span>
   </button>
   {recap&&<button className="last-session" onClick={overview}>{recap.title}</button>}
  </div>;

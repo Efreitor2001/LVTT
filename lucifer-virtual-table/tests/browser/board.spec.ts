@@ -22,6 +22,33 @@ test('day and night controls fit a phone and do not change the authored lighting
  await expect(board).toHaveAttribute('data-time','day');
 });
 
+test('the scene title and quick dice fit a narrow phone',async({page})=>{
+ await page.setViewportSize({width:320,height:700});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ const title=page.locator('.table-title h1');
+ expect(await title.evaluate(el=>el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+ await page.getByRole('button',{name:'Выбрать d100'}).click();
+ await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('1d100');
+ await page.getByRole('button',{name:'Выбрать Fate'}).click();
+ await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('4dF');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('reduced motion keeps the selected token and ping visible without looping',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ await page.locator('[data-token="aelin"]').click();
+ await expect(page.locator('.selection-ring')).toHaveCSS('animation-name','none');
+ await page.getByRole('button',{name:'Указать на карте'}).click();
+ await page.locator('.map-svg').click();
+ const ping=page.locator('.map-ping');
+ await expect(ping).toHaveCSS('animation-name','none');
+ await expect(ping).toHaveCSS('opacity','1');
+ await expect(ping).toHaveCount(0);
+});
+
 test('selection stays centred on its token over time and zoom',async({page})=>{
  await page.goto('/table?demo=1');await page.locator('.app-shell[data-ready="true"]').waitFor();
  await page.locator('[data-token="aelin"]').click();

@@ -36,3 +36,35 @@ test('both side panels collapse, expand the map and restore their previous tabs'
  await page.getByRole('button', {name:'Показать панель кампании'}).click();
  expect((await board.boundingBox())!.width).toBe(originalWidth);
 });
+
+test('home, registration and demo fit a narrow phone', async ({page}) => {
+ await page.setViewportSize({width: 320, height: 844});
+ const fits = async () => {
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+ };
+ await page.goto('/');
+ await fits();
+ await page.getByRole('link', {name: 'Войти', exact: true}).click();
+ await page.getByRole('button', {name: 'Зарегистрироваться'}).click();
+ await expect(page.getByLabel('Имя за столом')).toBeVisible();
+ await fits();
+ await page.getByRole('link', {name: 'На главную'}).click();
+ await page.getByRole('link', {name: 'Открыть демо', exact: true}).click();
+ await page.locator('.app-shell[data-ready="true"]').waitFor();
+ await fits();
+ const tools = page.locator('.map-tools');
+ expect(await tools.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+ await page.getByRole('button', {name: 'Редактор карт', exact: true}).click();
+ await expect(page.locator('.editor-layer-name').first()).toBeInViewport();
+ const inspector = page.locator('.editor-inspector');
+ expect(await inspector.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+ await page.setViewportSize({width: 640, height: 360});
+ for (const name of ['Отменить изменение карты', 'Повторить изменение карты']) {
+  await expect(page.getByRole('button', {name})).toBeInViewport({ratio: 1});
+ }
+ const canvas = await page.locator('.editor-canvas-wrap').boundingBox();
+ expect(canvas!.height).toBeGreaterThan(180);
+ expect((await inspector.boundingBox())!.x).toBeGreaterThanOrEqual(canvas!.x + canvas!.width);
+ await fits();
+});

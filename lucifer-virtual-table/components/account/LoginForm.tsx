@@ -1,8 +1,9 @@
 'use client';
 
+import Brand from '../Brand';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Flame, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import { loginDestination } from '../../lib/login-return';
 
 type View = 'login' | 'register' | 'request-reset' | 'reset-password' | 'verify-email' | 'resend-verification';
@@ -78,16 +79,14 @@ export default function LoginForm({returnTo, verificationToken, resetToken, mail
     <div className="auth-page">
       <Link className="auth-back" href="/"><ArrowLeft size={16}/>На главную</Link>
       <div className="auth-intro">
-        <span className="brand-mark"><Flame size={34}/></span>
-        <span className="eyebrow">LUCIFER VIRTUAL TABLE</span>
+        <Brand/>
         <h1>В каждой истории<br/>есть место для вас.</h1>
         <p>Ваши миры и персонажи.<br/>Ваша компания. Ваши правила.</p>
-        <span className="auth-rune">✧</span>
         <div><ShieldCheck size={18}/>Кампании доступны только их участникам</div>
       </div>
       <main className="auth-form-wrap">
         <form onSubmit={submit}>
-          <span className="eyebrow">ВАШ ЛИЧНЫЙ КАБИНЕТ</span>
+          <Brand/>
           <h2>{labels[view].title}</h2>
           <p>{view === 'login' && returnTo?.startsWith('/join?') ? 'Войдите, чтобы сразу присоединиться к приглашённой кампании.' : labels[view].summary}</p>
           {view === 'register' && <label>Имя за столом<input autoComplete="nickname" required maxLength={60} value={name} onChange={event => setName(event.target.value)}/></label>}
