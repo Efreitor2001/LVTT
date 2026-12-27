@@ -81,7 +81,9 @@ function DecisionForm({world,context,initial,preset,proposal,command,close,reset
   const decision:Decision={
    actor:actor.id,target:target.id,title:String(f.title),scope:f.scope as Decision['scope'],
    verdict:{outcome:f.outcome as Decision['verdict']['outcome'],note:String(f.note),audience:f.audience as Decision['verdict']['audience']},
-   health:Number(f.health),condition:String(f.condition),refund:!!f.refund,resource:(f.resource||undefined) as Decision['resource'],
+   health:Number(f.health),condition:String(f.condition),conditionMode:f.conditionMode==='remove'?'remove':undefined,
+   conditionRounds:f.conditionMode!=='remove'&&Number(f.conditionRounds)?Number(f.conditionRounds):undefined,
+   refund:!!f.refund,resource:(f.resource||undefined) as Decision['resource'],
    slot:Number(f.slot)||undefined,item:f.item?String(f.item):undefined,
    move:f.x!==''&&f.y!==''?{x:Number(f.x),y:Number(f.y)}:undefined
   };
@@ -103,6 +105,10 @@ function DecisionForm({world,context,initial,preset,proposal,command,close,reset
   <div className="form-grid">
    <label>Изменение хитов цели<input type="number" name="health" min="-1000000" max="1000000" defaultValue={saved?.health??0}/></label>
    <label>Состояние цели<input name="condition" maxLength={40} defaultValue={saved?.condition} placeholder="Без изменений"/></label>
+   <label>Изменение состояния<select name="conditionMode" defaultValue={saved?.conditionMode??'apply'}>
+    <option value="apply">Наложить или обновить</option><option value="remove">Снять с цели</option>
+   </select></label>
+   <label>Длительность в раундах<input type="number" name="conditionRounds" min={1} max={10000} defaultValue={saved?.conditionRounds} placeholder="До снятия мастером"/></label>
   </div>
   <details open={seed?true:undefined}><summary>Ресурсы героя и перемещение цели</summary>
    <div className="form-grid" key={actor.id}>
@@ -121,7 +127,8 @@ function DecisionForm({world,context,initial,preset,proposal,command,close,reset
   <label>Сохранить как шаблон<select name="scope" defaultValue="once">{Object.entries(scopes).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
   {plan&&<div className="ruling-preview" role="status">
    <b>{actor.name} → {target.name} · {verdictLabels[plan.verdict.outcome]}</b>
-   <p>{plan.health?'Хиты '+(plan.health>0?'+':'')+plan.health:'Хиты без изменений'} {plan.condition} {plan.move&&' · Перемещение '+plan.move.x+', '+plan.move.y}</p>
+   <p>{plan.health?'Хиты '+(plan.health>0?'+':'')+plan.health:'Хиты без изменений'} {plan.condition&&' · '+(plan.conditionMode==='remove'?'Снять: ':'Наложить: ')+plan.condition}
+    {plan.condition&&plan.conditionRounds?' · раундов: '+plan.conditionRounds:''}{plan.move&&' · Перемещение '+plan.move.x+', '+plan.move.y}</p>
    {(plan.resource||plan.slot||plan.item)&&<p>{plan.refund?'Вернуть':'Списать'} · {[plan.resource&&costs[plan.resource],plan.slot&&'ячейка '+plan.slot,actor.inventory?.find(i=>i.id===plan.item)?.name].filter(Boolean).join(', ')}</p>}
    {preview.version!==world.version&&<p>Стол изменился. Повторите просмотр.</p>}
    <small>Изменения на карте видны по правилам сцены. Видимость пояснения выбирается отдельно.</small>

@@ -12,6 +12,12 @@ export type InventoryItem = z.infer<typeof inventoryItemSchema>;
 export type Token = {
  purse?:number;
  spellZone?:z.infer<typeof import('./validation').magicZoneSchema>;magicDuration?:number;mark?:string;summonedBy?:string;summonSpell?:string;
+ legendaryMax?:number;
+ legendaryResistance?:number;magicResistance?:boolean;
+ shieldLevel?:number;
+ customPowers?:z.infer<typeof import('./validation').customPowerSchema>[];
+ timedEffects?:import('./timed-effects').TimedEffect[];
+ readiedSpell?:{action:import('./combat-types').BattleAction;trigger:string;privateTo?:string};
  invocations?:string[];boon?:string;favored?:string[];
  classSpells?:Record<string,string[]>;preparedClasses?:string[];spentDiceByClass?:Record<string,number>;
  levels?:Record<string,number>;pact?:{level:number;max:number;spent:number};
@@ -34,10 +40,12 @@ export type Token = {
  creatureType?:string;
  conditionImmunities?:string[];
  reserve?:string;
- floorId?:string;altitude?:number;canFly?:boolean;macros?:TokenMacro[];deathSaves?:DeathSaves;deathSaveMode?:'auto'|'character'|'monster';medicineBonus?:number|null;portraitAsset?:string|null;modelAsset?:string|null;modelHeight?:number|null;creatureSize?:'tiny'|'small'|'medium'|'large'|'huge'|'gargantuan';modelId?:string; id: string; name: string; x: number; y: number; color: string; portrait: string; hp: number; maxHp: number; armor: number; initiative: number; hidden: boolean; ownerId: string | null; attributes: Record<string, number>; conditions: string[]; notes: string;traits?:string[];speed?:number;vision?:number;faction?:'party'|'hostile'|'neutral';level?:number;species?:string;subraceId?:string;classId?:string;subclassId?:string;monsterId?:string;expended?:Record<string,{spent:number;recharge?:number|'rest'}>;abilities?:string[];spellSlots?:Record<string,number>;attackBonus?:number;spellAttackBonus?:number;attackRange?:number;damage?:string;saveDC?:number;saves?:Record<string,number>;resistances?:string[];immunities?:string[];vulnerabilities?:string[];concentration?:string|null;tempHp?:number;statusEffects?:{id:string;condition:string;sourceId:string;rounds:number;concentration:boolean;saveAbility?:string;saveDC?:number}[];shieldUntilTurn?:boolean };
+ floorId?:string;altitude?:number;canFly?:boolean;macros?:TokenMacro[];deathSaves?:DeathSaves;deathSaveMode?:'auto'|'character'|'monster';medicineBonus?:number|null;portraitAsset?:string|null;modelAsset?:string|null;modelHeight?:number|null;creatureSize?:'tiny'|'small'|'medium'|'large'|'huge'|'gargantuan';modelId?:string; id: string; name: string; x: number; y: number; color: string; portrait: string; hp: number; maxHp: number; armor: number; initiative: number; hidden: boolean; ownerId: string | null; attributes: Record<string, number>; conditions: string[]; notes: string;traits?:string[];speed?:number;vision?:number;faction?:'party'|'hostile'|'neutral';level?:number;species?:string;subraceId?:string;classId?:string;subclassId?:string;monsterId?:string;expended?:Record<string,{spent:number;recharge?:number|'rest'}>;abilities?:string[];spellSlots?:Record<string,number>;attackBonus?:number;spellAttackBonus?:number;attackRange?:number;damage?:string;saveDC?:number;saves?:Record<string,number>;resistances?:string[];immunities?:string[];vulnerabilities?:string[];concentration?:string|null;tempHp?:number;statusEffects?:{id:string;condition:string;sourceId:string;rounds:number;concentration:boolean;saveAbility?:string;saveDC?:number;manual?:boolean;spellId?:string;spellLevel?:number}[];shieldUntilTurn?:boolean };
 export type Drawing = { id: string; kind: 'line' | 'circle' | 'fog' | 'reveal'; x: number; y: number; x2: number; y2: number; color: string };
 export type Scene = {
  night?:boolean;darkness?:boolean;privateStats?:{hp:boolean;armor:boolean;abilities:boolean};
+ lair?:{actorId:string;cards:string[]};
+ alarm?:z.infer<typeof import('./validation').alarmSchema>;
  rememberFog?:boolean;
  explored?:{viewer:string|null;bitmap:string}[];
  groundName?:string;surfaceOnly?:boolean;referenceImage?:string;floors?:SceneFloor[];floorLinks?:FloorLink[];floorZones?:FloorZone[];viewFloorId?:string;mapFit?:'cover'|'contain';lighting?:z.infer<typeof sceneLightingSchema>;mapData?:MapDocument;mapRevision?:number; id: string; name: string; subtitle: string; map: string; grid: 'square' | 'hex' | 'none'; gridSize: number; distance: number; unit: string; fog: boolean; tokens: Token[]; drawings: Drawing[];visionMode?:'shared'|'owned'|'manual';walls?:import('./combat-types').Wall[] };
@@ -48,16 +56,18 @@ export type CheckRequest=z.infer<typeof checkRequestSchema>;
 export type CheckParticipant=CheckRequest['participants'][number];
 export type WorldState = {
  optionalRules?:{feats:boolean;multiclass:boolean};
+ combatRules?:z.infer<typeof import('./validation').combatRulesSchema>;
  workshop?:z.infer<typeof import('./validation').workshopSchema>;
- groups?:{home:string;members:{id:string;userId:string;sceneId:string}[];battles:({sceneId:string}&Pick<WorldState,'combat'|'combatUndo'|'interrupt'|'shieldPrompt'>)[]};
+ groups?:{home:string;members:{id:string;userId:string;sceneId:string}[];battles:({sceneId:string}&Pick<WorldState,'combat'|'combatUndo'|'interrupt'|'shieldPrompt'|'resistancePrompt'>)[]};
  timeOfDay?:TimeOfDay;
  candidates?:Token[];
  treasury?:z.infer<typeof import('./validation').treasurySchema>;
  interrupt?:z.infer<typeof import('./validation').interruptSchema>;
  shieldPrompt?:z.infer<typeof import('./validation').shieldPromptSchema>;
+ resistancePrompt?:z.infer<typeof import('./validation').resistancePromptSchema>;
  rulings?:z.infer<typeof import('./validation').rulingRecord>[];
  combatUndo?:{rulingId?:string;sceneId:string;combat:WorldState['combat'];tokens:Token[]};
- region?:Region;checks?:CheckRequest[]; system: SystemProfile; activeScene: string; scenes: Scene[]; journal: Journal[]; macros: Macro[]; combat: { tactics?:z.infer<typeof import('./validation').tacticsSchema>; surged?:boolean; spellTurn?:Record<string,'bonus'|'other'>; active: boolean; round: number; turn: number; order: string[];encounterId?:string;movement?:Record<string,number>;actions?:Record<string,boolean>;bonus?:Record<string,boolean>;reactions?:Record<string,boolean>;dash?:Record<string,number>;attacksRemaining?:Record<string,number>;effects?:import('./combat-types').CombatEffect[];currentTokenId?:string|null;deathSavePending?:string }; paused: boolean; ambience: string; ambienceName?:string; ambienceStartedAt?:number };
+ region?:Region;checks?:CheckRequest[]; system: SystemProfile; activeScene: string; scenes: Scene[]; journal: Journal[]; macros: Macro[]; combat: { lair?:import('./combat-types').LairState; legendary?:import('./combat-types').LegendaryState; tactics?:z.infer<typeof import('./validation').tacticsSchema>; surged?:boolean; spellTurn?:Record<string,'bonus'|'other'>; active: boolean; round: number; turn: number; order: string[];encounterId?:string;movement?:Record<string,number>;actions?:Record<string,boolean>;bonus?:Record<string,boolean>;reactions?:Record<string,boolean>;dash?:Record<string,number>;dashUses?:Record<string,number>;attacksRemaining?:Record<string,number>;effects?:import('./combat-types').CombatEffect[];currentTokenId?:string|null;deathSavePending?:string }; paused: boolean; ambience: string; ambienceName?:string; ambienceStartedAt?:number };
 export type Member = { userId: string; name: string; role: 'gm' | 'player'; lastSeen?: number };
 export type World = { id: string; title: string; version: number; state: WorldState; role: 'gm' | 'player'; members: Member[] };
 export type RollItem = { value: number; label: string; dropped?: boolean; exploded?: boolean; rerolled?: boolean; symbols?: Record<string, number> };

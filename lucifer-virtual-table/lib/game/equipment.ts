@@ -2,6 +2,7 @@ import records from '../../data/srd2014/equipment.json';
 import {russianName} from './srd-ru';
 import type {InventoryItem,Token} from './types';
 import {poisoned} from './vitality';
+import {hasTimedEffect} from './timed-effects';
 
 type Gear={
  index:string;name:string;weight?:number;cost?:{quantity:number;unit:string};equipment_category:{index:string};weapon_category?:string;
@@ -49,23 +50,30 @@ export function equip(token:Token,entry:InventoryItem){
  }
 }
 
-export function armorClass(token:Token){
+export function armorClass(token:Token,timed=true){
  const armor=worn(token,'armor')?.armor_class;
  const shield=worn(token,'shield')?.armor_class?.base??0;
  const dex=token.attributes['Ловкость']??0;
  let base=token.armor;
  if(armor)base=armor.base+(armor.dex_bonus?Math.min(dex,armor.max_bonus??Infinity):0);
  else if(shield&&token.classId==='monk')base=10+dex;
- return base+shield;
+ const protection=base+shield+(timed&&hasTimedEffect(token,'shield-of-faith')?2:0);
+ return timed&&hasTimedEffect(token,'barkskin')?Math.max(protection,16):protection;
 }
-export function abilityFormula(token:Token,attribute:string,formula:string){
+
+export function wearsMetalArmor(token:Token){
+ const armor=worn(token,'armor');
+ return !!armor&&['chain-shirt','scale-mail','breastplate','half-plate','ring-mail','chain-mail','splint','plate'].includes(armor.index);
+}
+export function abilityFormula(token:Token,attribute:string,formula:string,fear=false){
+ const stealth=attribute.trim().toLowerCase()==='скрытность';
+ const disadvantage=poisoned(token)||!!token.exhaustion||fear||stealth&&worn(token,'armor')?.stealth_disadvantage;
  if(token.rage&&['Сила','Атлетика'].includes(attribute)){
-  if(poisoned(token)||token.exhaustion)return formula;
+  if(disadvantage)return formula;
   if(/^2d20kl1/i.test(formula))return formula.replace(/^2d20kl1/i,'1d20');
   return formula.replace(/^(?:1)?d20(?=$|[+-])/i,'2d20kh1');
  }
- const stealth=attribute.trim().toLowerCase()==='скрытность';
- if(!poisoned(token)&&!token.exhaustion&&!(stealth&&worn(token,'armor')?.stealth_disadvantage))return formula;
+ if(!disadvantage)return formula;
  if(/^2d20kh1(?=$|[+-])/i.test(formula))return formula.replace(/^2d20kh1/i,'1d20');
  return formula.replace(/^(?:1)?d20(?=$|[+-])/i,'2d20kl1');
 }

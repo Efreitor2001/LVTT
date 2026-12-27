@@ -3,26 +3,28 @@ import type {BattleAction,BattlePoint} from './combat-types';
 import {spendSlot} from './class-levels';
 import {feetToScene} from './area';
 import {floorMap,floorOf} from './floors';
-import {spatialClear,spatialDistance} from './floor-geometry';
+import {spatialClear,spatialDistance,type SpatialPoint} from './floor-geometry';
 import {activeCombatToken,mapDistance,movementCost} from './movement';
 import {blinded,cannotMove,incapacitated,invisible,poisoned} from './vitality';
 import {segmentClear,visibleOnMap} from './vision';
 import {weaponStats} from './equipment';
 import {GameError} from './errors';
 import {rollDice} from './dice';
+import {hasTimedEffect} from './timed-effects';
 
 type Reaction=NonNullable<WorldState['interrupt']>;
 type Cast=NonNullable<Reaction['cast']>;
 type Travel=NonNullable<Reaction['travel']>;
 type Resolve=(action:BattleAction,command:Omit<Command,'type'>)=>void;
+type ResolveTravel=(state:WorldState,target:Token,path:SpatialPoint[])=>SpatialPoint[]|undefined;
 const location=(s:WorldState)=>s.scenes.find(scene=>scene.id===s.activeScene)!;
 const side=(t:Token)=>t.faction??(t.portrait==='enemy'?'hostile':'party');
 export function enemies(a:Token,b:Token){return side(a)!=='neutral'&&side(b)!=='neutral'&&side(a)!==side(b);}
 export function canReact(s:WorldState,a:Token){
- return !a.reserve&&!incapacitated(a)&&!s.combat.reactions?.[a.id]&&!s.combat.tactics?.surprised?.includes(a.id)&&s.combat.order.includes(a.id);
+ return !a.reserve&&!incapacitated(a)&&!hasTimedEffect(a,'shocked')&&!s.combat.reactions?.[a.id]&&!s.combat.tactics?.surprised?.includes(a.id)&&s.combat.order.includes(a.id);
 }
 function observes(s:WorldState,a:Token,b:Token){
- if(blinded(a)||invisible(b)||s.combat.tactics?.hidden?.[b.id]!==undefined)return false;
+ if(blinded(a)||invisible(b)&&!hasTimedEffect(b,'faerie-fire')||s.combat.tactics?.hidden?.[b.id]!==undefined)return false;
  const scene=location(s),map=floorMap(scene,floorOf(b));
  if(a.ownerId&&(b.hidden||!visibleOnMap(map,b,a.ownerId)))return false;
  return spatialClear(scene,a,b,'vision');
@@ -49,16 +51,18 @@ function offer(s:WorldState,cast:Cast){
  }
  return false;
 }
-export function intercept(s:WorldState,actor:Token,action:BattleAction,targetIds:string[],point:Cast['point'],knockout:boolean){
- return offer(s,{action,targetIds,point,knockout,stack:[{id:actor.id,level:action.level,passed:[]}]});
+export function intercept(s:WorldState,actor:Token,action:BattleAction,targetIds:string[],point:Cast['point'],knockout:boolean,options:Pick<Cast,'prepareText'|'adjudication'|'dispelZoneId'|'spellChoice'|'guardians'>={}){
+ if(s.combatRules?.counterspell===false)return false;
+ return offer(s,{action,targetIds,point,knockout,...options,stack:[{id:actor.id,level:action.level,passed:[]}]});
 }
 function resolveCounters(s:WorldState,cast:Cast,resume:Resolve){
  const scene=location(s);
  while(!offer(s,cast)){
   if(cast.stack.length===1){
    const n=s.combat.effects?.at(-1)?.id;
-   resume(cast.action,{actorId:cast.stack[0].id,targetIds:cast.targetIds,point:cast.point,knockout:cast.knockout});
-   const last=s.shieldPrompt?.pending?.effect??s.combat.effects?.at(-1);
+   resume(cast.action,{actorId:cast.stack[0].id,targetIds:cast.targetIds,point:cast.point,knockout:cast.knockout,castPrivateTo:cast.privateTo,
+    prepareText:cast.prepareText,adjudication:cast.adjudication,dispelZoneId:cast.dispelZoneId,spellChoice:cast.spellChoice,guardians:cast.guardians});
+   const last=s.shieldPrompt?.pending?.effect??s.resistancePrompt?.effect??s.combat.effects?.at(-1);
    if(last&&last.id!==n)last.privateTo=cast.privateTo;
    return;
   }
@@ -70,7 +74,8 @@ function resolveCounters(s:WorldState,cast:Cast,resume:Resolve){
   const roll=counter.level<previous.level?rollDice((poisoned(a)?'2d20kl1':'1d20')+'+'+(mod+bonus)):undefined;
   const stopped=!roll||roll.total>=10+previous.level;
   s.combat.effects=[...(s.combat.effects??[]).slice(-19),{id:crypto.randomUUID(),name:'Контрзаклинание',kind:'counter',privateTo:cast.privateTo,
-   actorId:a.id,targetIds:[b.id],from:{x:a.x,y:a.y},to:{x:b.x,y:b.y},floorId:floorOf(a),radius:0,color:'#95b9fc',createdAt:Date.now(),
+   actorId:a.id,targetIds:[b.id],from:{x:a.x,y:a.y},to:{x:b.x,y:b.y},floorId:floorOf(a),radius:0,color:'#95b9fc',
+   visual:{style:'unravel',tone:'ice',fromZ:a.altitude,toZ:b.altitude},createdAt:Date.now(),
    results:[{id:b.id,amount:0,hit:stopped,rolls:roll?[roll]:[],detail:(stopped?'Магия прервана':'Магия устояла')+(roll?' · Сл '+(10+previous.level):'')}]}];
   if(stopped)cast.stack.pop();
   if(!cast.stack.length)return;
@@ -87,25 +92,25 @@ function strike(scene:Scene,t:Token):BattleAction{
  return {...base,name:'Безоружный удар',range:reach,attackBonus:str+2+Math.floor(((t.level??1)-1)/4),damage:[{dice:String(Math.max(0,1+str)),type:'bludgeoning'}]};
 }
 
-export function startTravel(s:WorldState,t:Token,points:BattlePoint[],cost:number){
- if(!s.combat.active||s.system.id!=='d20'||activeCombatToken(s)!==t.id||s.combat.tactics?.disengaged===t.id||cannotMove(t))return false;
+export function startTravel(s:WorldState,t:Token,points:BattlePoint[],cost:number,resolveTravel:ResolveTravel){
+ if(!s.combat.active||s.system.id!=='d20'||s.combatRules?.opportunity===false||activeCombatToken(s)!==t.id||s.combat.tactics?.disengaged===t.id||cannotMove(t))return false;
  const scene=location(s),map=floorMap(scene,floorOf(t));
  const stops:Travel['stops']=[];
  for(const a of scene.tokens){
-  if(!enemies(t,a)||!canReact(s,a)||floorOf(a)!==floorOf(t)||blinded(a)||invisible(t))continue;
+  if(!enemies(t,a)||!canReact(s,a)||floorOf(a)!==floorOf(t)||blinded(a)||invisible(t)&&!hasTimedEffect(t,'faerie-fire'))continue;
   const reach=strike(map,a).range;
   const within=(p:BattlePoint)=>Math.hypot(mapDistance(map,a,p,true),(t.altitude??0)-(a.altitude??0))<=reach+.001;
   let prev:BattlePoint={x:t.x,y:t.y},inside=within(prev);
   const via:BattlePoint[]=[];
   // A segment may enter and leave a creature's reach even when both endpoints are outside.
-  for(const end of points){
+  for(const [segment,end] of points.entries()){
    const from=prev,steps=Math.max(1,Math.ceil(Math.hypot(end.x-from.x,end.y-from.y)/(map.gridSize/4)));
    let found=false;
    for(let i=1;i<=steps;i++){
     const p={x:from.x+(end.x-from.x)*i/steps,y:from.y+(end.y-from.y)*i/steps};
     const near=within(p);
     if(inside&&!near&&observes(s,a,{...t,...prev})&&segmentClear(map,a,prev,'movement')){
-     stops.push({actor:a.id,at:prev,cost:movementCost(map,t,prev,via,true)});
+     stops.push({actor:a.id,at:prev,cost:movementCost(map,t,prev,via,true,s.combatRules?.zoneTriggers===false?undefined:scene),segment});
      found=true;break;
     }
     inside=near;prev=p;
@@ -117,24 +122,33 @@ export function startTravel(s:WorldState,t:Token,points:BattlePoint[],cost:numbe
  if(!stops.length)return false;
  const initial=s.combat.movement?.[t.id]??0;
  for(const stop of stops)stop.cost+=initial;
- const travel={to:points.at(-1)!,stops:stops.sort((a,b)=>a.cost-b.cost),cost:initial+cost};
- continueTravel(s,t,travel);
+ const travel={to:points.at(-1)!,stops:stops.sort((a,b)=>a.cost-b.cost),cost:initial+cost,points,segment:0};
+ continueTravel(s,t,travel,resolveTravel);
  return true;
 }
 
-function continueTravel(s:WorldState,target:Token,travel:Travel){
+function continueTravel(s:WorldState,target:Token,travel:Travel,resolveTravel:ResolveTravel){
  delete s.interrupt;
  if(cannotMove(target))return;
  const stop=travel.stops[0];
+ const start={...target};
+ const alreadyMoved=s.combat.movement?.[target.id]??0;
+ const via=travel.points?.slice(travel.segment??0,stop?.segment??travel.points.length-1)??[];
  Object.assign(target,stop?.at??travel.to);
- s.combat.movement={...s.combat.movement,[target.id]:stop?.cost??travel.cost};
- if(stop)s.interrupt={id:crypto.randomUUID(),kind:'strike',actorId:stop.actor,targetId:target.id,label:'Провоцированная атака',slots:[],travel};
+ const stopped=resolveTravel(s,target,[start,...via.map(point=>({...start,...point})),target]);
+ const scene=location(s);
+ const cost=stopped?alreadyMoved+movementCost(floorMap(scene,floorOf(target)),start,target,stopped,true,s.combatRules?.zoneTriggers===false?undefined:scene):stop?.cost??travel.cost;
+ (s.combat.movement??={})[target.id]=cost;
+ if(stop&&!cannotMove(target)){
+  travel.segment=stop.segment;
+  s.interrupt={id:crypto.randomUUID(),kind:'strike',actorId:stop.actor,targetId:target.id,label:'Провоцированная атака',slots:[],travel};
+ }
 }
-export function afterDefense(s:WorldState){
+export function afterDefense(s:WorldState,resolveTravel:ResolveTravel){
  const q=s.interrupt;
- if(q?.travel&&!s.shieldPrompt)continueTravel(s,location(s).tokens.find(t=>t.id===q.targetId)!,q.travel);
+ if(q?.travel&&!s.shieldPrompt)continueTravel(s,location(s).tokens.find(t=>t.id===q.targetId)!,q.travel,resolveTravel);
 }
-export function answerReaction(s:WorldState,m:Member,c:Command,resume:Resolve,attack:Resolve){
+export function answerReaction(s:WorldState,m:Member,c:Command,resume:Resolve,attack:Resolve,resolveTravel:ResolveTravel){
  const q=s.interrupt;
  if(!q||s.shieldPrompt||q.id!==c.id)throw new GameError('Эта реакция уже закрыта',409);
  const scene=location(s),a=scene.tokens.find(t=>t.id===q.actorId),b=scene.tokens.find(t=>t.id===q.targetId);
@@ -159,6 +173,6 @@ export function answerReaction(s:WorldState,m:Member,c:Command,resume:Resolve,at
    if(!canReact(s,a))throw new GameError('Реакция недоступна');
    attack(strike(floorMap(scene,floorOf(a)),a),{actorId:a.id,targetIds:[b.id]});
   }
-  afterDefense(s);
+  afterDefense(s,resolveTravel);
  }else throw new GameError('Нет ожидающего действия');
 }

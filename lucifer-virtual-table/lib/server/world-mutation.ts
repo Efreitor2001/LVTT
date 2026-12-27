@@ -71,7 +71,7 @@ export async function mutateWorld(worldId:string,userId:string,version:number,co
   if(recipient!==undefined&&!['gm','all','blind'].includes(String(recipient))){
    if(member.role!=='gm'||typeof recipient!=='string'||!(await client.query("SELECT 1 FROM members WHERE world_id=$1 AND user_id=$2 AND role='player'",[worldId,recipient])).rowCount)throw new GameError('Получатель недоступен',403);
   }
-  if(command.type==='combat.act')command={...command,resolvedAction:resolveAction(state,command,member.role==='gm')};
+  if(command.type==='combat.act'||command.type==='combat.prepare-spell')command={...command,resolvedAction:resolveAction(state,command,member.role==='gm')};
   if(command.type==='hero.prepare')command={...command,catalog:characterOptions()};
   if(command.type==='hero.propose'){
    const {rows:[entry]}=await client.query('SELECT creation FROM account_heroes WHERE id=$1 AND user_id=$2',[z.string().uuid().parse(command.libraryId),userId]);

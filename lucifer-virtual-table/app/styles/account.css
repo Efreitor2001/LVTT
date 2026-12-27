@@ -2,7 +2,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  --gutter: max(5vw, (100% - 1280px) / 2);
+  --gutter: max(5vw, (100% - 1536px) / 2);
 }
 .account-header, .account-footer {
   display: flex;
@@ -29,14 +29,16 @@
   gap: 6px;
   color: var(--muted);
 }
-.account-footer span { margin-left: auto; }
+.account-footer a { margin-left: auto; padding: 12px 0; font-size: 14px; }
+.account-footer a:hover { color: var(--action); }
 .account-login {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: start;
   justify-content: center;
-  padding: 70px var(--gutter);
+  min-height: 66dvh;
+  padding: 70px var(--gutter,5vw);
   background: linear-gradient(90deg,#0a1015 0%,#0a1015db 32%,transparent 80%), url('/citadel.webp') 65% center / cover;
 }
 .account-login h1 { font-size: clamp(32px, 4vw, 70px); line-height: 1.12; font-weight: 800; letter-spacing: -.04em; }
@@ -44,125 +46,144 @@
 .account-login .primary { padding: 14px 22px; margin-bottom: 12px; }
 .account-layout {
   flex: 1;
-  display: grid;
-  grid-template-columns: 248px minmax(0,1fr);
-  gap: clamp(26px, 5vw, 84px);
-  padding: 50px var(--gutter) 76px;
+  min-width: 0;
+  padding: 0 var(--gutter) 72px;
 }
-.account-nav, .account-main { min-width: 0; }
-.account-layout { align-content: start; align-items: start; }
+.account-nav {
+  display: grid;
+  grid-template-columns: 50px minmax(175px,1fr) auto;
+  gap: 0 16px;
+  align-items: center;
+  padding-block: 24px;
+  border-bottom: 1px solid var(--outline);
+}
 .account-avatar {
-  width: 56px;
-  height: 56px;
   display: grid;
   place-items: center;
-  border: 1px solid;
+  grid-row: span 2;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
-  font-size: 19px;
+  border: 1px solid;
   font-weight: 800;
+  font-size: 17px;
 }
-.account-nav h2 { font-size: 19px; margin: 12px 0 2px; font-weight: 750; overflow-wrap: anywhere; }
+.account-nav h2 { font-size: 18px; font-weight: 750; overflow-wrap: anywhere; }
 .account-email, .account-nav-note { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.account-nav-links { display: grid; gap: 4px; margin: 28px 0; }
+.account-nav-links {
+  display: flex;
+  gap: 12px;
+  grid-area: 1/3/3/4;
+}
 .account-nav-links button {
   display: flex;
   align-items: center;
-  padding: 12px;
-  gap: 10px;
   text-align: left;
-  border-radius: var(--radius);
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
   font-weight: 650;
 }
-.account-nav-links button svg:last-child { margin-left: auto; }
 .account-nav-links button:hover, .account-world-heading button:hover, .account-world button:hover { background: var(--hover); }
 .account-nav-links button.active { color: var(--action); background: var(--action-tint); }
-.account-nav-note { padding-top: 24px; border-top: 1px solid var(--outline); }
-.account-nav-note svg { margin-bottom: 10px; }
-.account-main h1 { font-size: clamp(28px, 3vw, 44px); font-weight: 800; letter-spacing: -.035em; line-height: 1.16; }
-.account-subtitle { margin: 10px 0 28px; font-size: 16px; color: var(--muted); }
+.account-main { padding-top: 24px; }
+.account-intro {
+  display: grid;
+  align-content: center;
+  min-height: 168px;
+  border-radius: 14px;
+  background: linear-gradient(90deg,#0c151c 0%,#0c151ce0 35%,transparent 77%),url('/citadel.webp') center 42% / cover;
+  padding: clamp(24px,2.6vw,42px);
+  margin-bottom: 28px;
+}
+.account-intro h1, .account-intro p { max-width: 64%; }
+.account-intro p { color: #dae0e6; margin-bottom: 0; }
+.account-world-heading h2 { font-size: 23px; font-weight: 720; letter-spacing: -.025em; }
+.world-search { display: flex; align-items: center; position: relative; margin-bottom: 14px; }
+.world-search svg { position: absolute; left: 14px; color: var(--muted); }
+.world-search input { padding-left: 44px; background: var(--paper); }
+.profile-columns { display: grid; grid-template-columns: 1.3fr 1fr; gap: clamp(24px,5vw,72px); align-items: start; }
+.profile-columns .account-profile { min-width: 0; max-width: none; }
+
+.account-main h1 { font-size: clamp(28px,3vw,42px); font-weight: 780; letter-spacing: -.035em; line-height: 1.14; }
+.account-subtitle { margin: 10px 0 24px; font-size: 16px; color: var(--muted); }
+.account-main h3 { font-size: 19px; font-weight: 730; letter-spacing: -.02em; }
 .account-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   padding: 10px 14px;
-  margin-block: 16px;
+  margin-block: 12px;
   background: var(--notice);
-  border-radius: var(--radius);
+  border-radius: 9px;
   overflow-wrap: anywhere;
 }
-.account-notice button { font-size: 22px; width: 34px; }
-.account-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px min(4vw, 54px);
-  border-block: 1px solid var(--outline);
-  padding-block: 18px;
-  color: var(--muted);
-}
-.account-stats > div { display: flex; align-items: center; gap: 9px; }
-.account-stats strong { font-size: 22px; color: var(--ink); }
-.account-stats svg, .new-world-card > svg { color: var(--action); }
-.account-main h3 { font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
-.account-world-heading, .account-world > div, .account-world > div a, .account-world-art span {
+.account-notice button { font-size: 22px; width: 36px; }
+.account-stats, .account-stats > div, .account-world-heading, .account-world-heading > div,
+.account-world, .account-world .world-links, .account-world .world-links a, .world-role, .account-nav-note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
-.account-world-heading, .account-world > div { justify-content: space-between; }
-.account-world-heading { margin: 32px 0 18px; flex-wrap: wrap; }
-.account-world-heading > div { display: flex; gap: 3px; }
-.account-world-heading button { color: var(--muted); padding: 8px 12px; border-radius: 6px; font-weight: 650; font-size: 13px; }
-.account-world-heading button.active { color: var(--ink); background: var(--hover); }
-.account-worlds, .account-page .hero-library {
-  display: grid;
-  grid-template-columns: repeat(auto-fill,minmax(min(100%, 276px),1fr));
-  gap: 16px;
-}
-.account-world, .new-world-card, .account-invite, .account-page .hero-library > .treasure-row {
-  border-radius: 12px;
-  border: 1px solid var(--outline);
-  background: var(--paper);
-  min-width: 0;
-}
-.account-world { display: flex; flex-direction: column; }
-.account-world:has(a:hover) { border-color: var(--action-outline); }
-.account-world-art {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  justify-content: space-between;
-  gap: 22px;
-  padding: 16px;
-  border-radius: 11px 11px 0 0;
-  min-height: 152px;
-  background-size: cover;
-  background-position: center;
-  overflow-wrap: anywhere;
-}
-.account-world-art span { padding: 5px 9px; background: #101216ed; border-radius: 6px; font-weight: 700; font-size: 11px; }
-.account-world-art h3 { text-shadow: 0 1px 5px #000; }
-.account-world > div { padding: 10px 14px; }
-.account-world > div a { min-height: 36px; font-weight: 650; }
-.account-world > div a:hover { color: var(--action); }
-.account-world > div button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; }
-.new-world-card, .account-page .hero-library > .treasure-row { display: grid; gap: 10px; padding: 18px; }
-.new-world-card { grid-template-columns: auto 1fr; align-items: center; }
-.new-world-card :is(p,input,button) { grid-column: 1/-1; }
-.new-world-card p, .join-world-form p, .account-invite p, .account-profile small, .account-page .hero-library small {
-  font-size: 13px;
+.account-stats {
+  margin-top: 22px;
+  flex-wrap: wrap;
+  gap: 14px 32px;
   color: var(--muted);
+  font-size: 13px;
 }
-.new-world-card:only-child { grid-column: 1/-1; }
-.join-world-form { display: grid; gap: 12px; align-items: center; grid-template-columns: 1fr auto; margin-top: 32px; border-top: 1px solid var(--outline); padding-top: 24px; }
-.join-world-form > div { grid-column: 1/-1; }
-.join-world-form .secondary { min-height: 45px; }
-.account-invite { padding: 20px; margin-top: 18px; }
-.account-invite h4 { margin-top: 0; }
-.account-invite .copy-field { display: flex; gap: 10px; margin-top: 12px; }
+.account-stats svg, .new-world-card > svg { color: var(--action); }
+.account-stats strong { font-size: 17px; color: var(--ink); }
+.campaign-layout { margin-top: 32px; display: grid; grid-template-columns: minmax(0,1fr) minmax(330px,32%); gap: clamp(24px,3.5vw,64px); }
+.account-world-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 18px; }
+.account-world-heading > div { gap: 9px; }
+.account-world-heading button { color: var(--muted); padding: 9px 12px; border-radius: 8px; font-weight: 650; font-size: 13px; }
+.account-world-heading button.active { color: var(--ink); background: var(--hover); }
+.account-worlds { border-top: 1px solid var(--outline); }
+.account-worlds > p { padding-block: 24px; max-width: 50ch; }
+.account-world { flex-wrap: wrap; padding: 20px 0; gap: 16px; border-bottom: 1px solid var(--outline); }
+.account-world-art {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: clamp(80px,8vw,125px) minmax(0,1fr);
+  gap: 5px 18px;
+}
+.world-cover {
+  grid-row: span 2;
+  align-self: center;
+  aspect-ratio: 1.52;
+  background-size: cover;
+  border-radius: 10px;
+  background-position: center;
+}
+.world-role { align-self: end; font-size: 13px; color: var(--muted); gap: 7px; font-weight: 600; }
+.account-world h3 { overflow-wrap: anywhere; }
+.account-world a:hover { color: var(--action); }
+.account-world .world-links a { min-height: 42px; padding: 0 12px; border-radius: 9px; background: var(--surface); font-size: 14px; font-weight: 650; }
+.account-world button { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--outline); border-radius: 9px; }
+.campaign-actions { padding: clamp(18px,1.8vw,30px); background: var(--paper); border-radius: 14px; align-self: start; min-width: 0; display: grid; align-content: start; gap: 24px; }
+.new-world-card, .join-world-form { display: grid; align-items: center; gap: 14px; }
+.new-world-card { grid-template-columns: auto 1fr; }
+.new-world-card input, .new-world-card button { grid-column: 1/-1; }
+.join-world-form, .account-invite, .account-nav-note { border-top: 1px solid var(--outline); padding-top: 22px; }
+.campaign-actions p, .account-profile small, .account-page .hero-library small { color: var(--muted); font-size: 13px; }
+.campaign-actions h3 + p { margin-top: 8px; }
+.account-nav-note { align-items: start; }
+.account-invite { width: 100%; min-width: 0; padding: 16px; background: var(--paper); border-radius: 10px; border: 0; }
+.account-invite p { color: var(--muted); font-size: 13px; }
+.account-world button[aria-expanded=true] { color: var(--action); border-color: var(--action-outline); }
+.account-invite h4 { margin: 0 0 8px; }
+.account-invite .copy-field { display: flex; gap: 12px; margin-top: 12px; }
+.account-page .hero-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,280px),1fr));
+  gap: 18px;
+}
+.account-page .hero-library > .treasure-row { min-width: 0; padding: 18px; background: var(--paper); }
 .account-profile { display: grid; gap: 18px; max-width: 660px; }
-.account-profile + .account-profile, .account-profile label + h3 { border-top: 1px solid var(--outline); padding-top: 24px; margin-top: 14px; }
+.account-profile label + h3 { border-top: 1px solid var(--outline); padding-top: 24px; margin-top: 14px; }
 .account-profile label { display: grid; gap: 6px; }
 .account-profile .check-label { display: flex; align-items: center; gap: 10px; }
 .account-profile .modal-actions { justify-content: start; }
@@ -170,29 +191,47 @@
 .account-page .hero-library > .feature-head, .account-page .hero-library > p { grid-column: 1/-1; margin: 0; }
 .account-page .hero-library .treasure-row strong { font-size: 18px; overflow-wrap: anywhere; }
 
-@media (min-width: 1000px) {
-  .new-world-card:only-child { grid-template-columns: auto 1fr auto; padding: 24px; }
-  .new-world-card:only-child input { grid-column: 1/3; }
-  .new-world-card:only-child button { grid-column: 3; min-height: 45px; }
+@media (max-width: 1130px) {
+  .account-nav { grid-template-columns: 50px minmax(0,1fr); }
+  .account-nav-links { grid-area: auto / 1 / auto / -1; margin-top: 16px; }
+  .account-world { flex-wrap: wrap; }
+  .account-world-art { flex-basis: 100%; }
+  .account-world .world-links { justify-content: space-between; width: 100%; }
 }
 @media (max-width: 850px) {
-  .account-layout { grid-template-columns: minmax(0,1fr); padding-block: 24px 48px; }
-  .account-nav { display: grid; grid-template-columns: auto minmax(0,1fr); column-gap: 12px; }
-  .account-avatar { grid-row: span 2; width: 50px; height: 50px; }
-  .account-nav h2 { margin: 0; }
-  .account-nav-links { margin: 16px 0 0; grid-template-columns: repeat(2,minmax(0,1fr)); grid-column: 1/-1; }
-  .account-nav-links button { font-size: 13px; gap: 6px; padding: 8px; min-height: 42px; }
-  .account-nav-note, .account-nav-links button svg:last-child { display: none; }
+  .profile-columns { grid-template-columns: minmax(0,1fr); }
+  .profile-columns .account-profile + .account-profile { padding-top: 24px; border-top: 1px solid var(--outline); }
+  .account-intro h1, .account-intro p { max-width: 76%; }
+  .account-nav-links { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  .account-nav-links button { padding: 10px; font-size: 13px; min-height: 44px; }
+  .campaign-layout { grid-template-columns: minmax(0,1fr); }
+  .campaign-actions { grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); }
+  .join-world-form, .account-invite { border-top: 0; padding-top: 0; }
+  .account-nav-note { grid-column: 1/-1; }
   .account-login { background-image: linear-gradient(0deg,#101216 25%,#101216ab 60%,transparent),url('/citadel.webp'); justify-content: end; padding-block: 180px 42px; background-position: 75% top; }
 }
 @media (max-width: 600px) {
-  .account-header { gap: 12px; min-height: 60px; font-size: 13px; }
+  .account-header { gap: 14px; min-height: 62px; font-size: 13px; }
   .account-header:has(.account-signout) .brand span:last-child, .account-footer span { display: none; }
-  .account-subtitle { font-size: 14px; margin-bottom: 16px; }
-  .account-stats { justify-content: space-between; gap: 6px; font-size: 11px; }
+  .account-main { padding-top: 16px; }
+  .account-intro { padding: 24px 16px 18px; margin-bottom: 22px; background-image: linear-gradient(90deg,#0c151ceb,#0c151c99),url('/citadel.webp'); background-position: 76% center; }
+  .account-intro h1, .account-intro p { max-width: none; }
+  .account-intro .account-subtitle { margin-bottom: 0; }
+  .account-intro .account-stats { color: #d9dde1; }
+  .account-world-heading h2 { font-size: 20px; }
+  .account-world-heading > div { flex: 1 0 100%; }
+  .account-world-heading button { flex: 1; min-height: 42px; padding-inline: 4px; }
+  .world-search input { font-size: 16px; }
+
+  .account-nav { padding-block: 16px; }
+  .account-subtitle { font-size: 14px; margin-bottom: 18px; }
+  .account-stats { justify-content: space-between; gap: 8px; font-size: 11px; }
   .account-stats > div { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; }
   .account-stats span { grid-column: 1/-1; }
-  .account-stats strong { font-size: 17px; }
-  .account-world-heading { margin-block: 20px 12px; }
-  .join-world-form { grid-template-columns: minmax(0,1fr); }
+  .account-world-heading { margin-bottom: 12px; }
+  .account-world { padding-block: 16px; gap: 10px; }
+  .account-world-art { gap: 6px 12px; }
+  .account-main h3 { font-size: 17px; }
+
+  .campaign-layout { margin-top: 24px; }
 }

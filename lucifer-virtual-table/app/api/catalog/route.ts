@@ -1,4 +1,4 @@
-import {catalogPage,catalogEntry,characterOptions,actorActions,spellAction,monsterToken,characterToken} from '../../../lib/server/catalog';
+import {catalogPage,catalogEntry,characterOptions,actorActions,catalogAction,monsterToken,characterToken} from '../../../lib/server/catalog';
 import {GameError} from '../../../lib/game/errors';
 import {tokenSchema} from '../../../lib/game/validation';
 import {readRequestJson, RequestBodyTooLarge} from '../../../lib/server/request-body';
@@ -14,7 +14,7 @@ export async function POST(request:Request){
   if(input.kind==='character-token')return Response.json({token:characterToken(input.command as Command,scene)});
   const actor=tokenSchema.parse(input.actor);
   if(input.kind==='actions')return Response.json({actions:actorActions(actor,scene)});
-  if(input.kind==='action'){const id=String(input.actionId),action=id.startsWith('spell:')?spellAction(id.slice(6),actor,scene,typeof input.slotLevel==='number'?input.slotLevel:undefined):actorActions(actor,scene).find(a=>a.id===id);if(!action)throw new GameError('Действие не найдено');return Response.json({action});}
+  if(input.kind==='action')return Response.json({action:catalogAction(actor,scene,String(input.actionId),typeof input.slotLevel==='number'?input.slotLevel:undefined)});
   throw new GameError('Неизвестный запрос');
  }catch(error){if(error instanceof RequestBodyTooLarge)return Response.json({error:error.message},{status:413});if(error instanceof SyntaxError)return Response.json({error:'Некорректный JSON'},{status:400});return Response.json({error:error instanceof Error?error.message:'Не удалось подготовить действие'},{status:error instanceof GameError?error.status:400});}
 }

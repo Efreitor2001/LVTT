@@ -105,17 +105,19 @@ function gasProjection(scene:Scene,zone:FloorZone,id:string,altitude:number) {
  if(!zone.active)return null;
  const level=floorFrame(scene,id),base=worldPoint(scene,zone),z=level.z+altitude;
  if(z<base.z||z>base.z+zone.height)return null;
- const map=floorMap(scene,id),center=pointOnFloor(scene,base,id),radius=zone.radius/level.scale;
+ const worldRadius=zone.shape==='sphere'?Math.sqrt(Math.max(0,zone.radius**2-(z-base.z-zone.radius)**2)):zone.radius;
+ if(worldRadius<=0)return null;
+ const map=floorMap(scene,id),center=pointOnFloor(scene,base,id),radius=worldRadius/level.scale;
  const size=mapSize(map.mapData);
  // The same fixed cells are used for the drawn footprint and for checking a token.
  const count=Math.max(16,Math.min(96,Math.ceil(20*radius/map.gridSize)));
  const step=2*radius/count,x=center.x-radius,y=center.y-radius;
- const check=obstructionCheck(scene,'movement'),source={...base,z:base.z+.001};
+ const check=obstructionCheck(scene,'movement'),source={...base,z:base.z+(zone.shape==='sphere'?zone.radius:0)+.001};
  const offset=floorFrame(scene,groundFloor).scale;
  function reaches(column:number,row:number) {
   if(column<0||column>=count||row<0||row>=count)return false;
   const sample={x:x+(column+.5)*step,y:y+(row+.5)*step};
-  if(Math.hypot(sample.x-center.x,sample.y-center.y)>radius)return false;
+  if(zone.shape!=='cube'&&Math.hypot(sample.x-center.x,sample.y-center.y)>radius)return false;
   return check(source,{x:level.x*offset+sample.x*level.scale,y:level.y*offset+sample.y*level.scale,z:z+.001});
  }
  return {count,step,x,y,size,reaches};

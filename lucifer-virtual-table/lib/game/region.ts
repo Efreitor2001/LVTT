@@ -265,9 +265,9 @@ function regionalActions(state:WorldState,region:Region,command:Command,member:M
  if(!departures.length||!departures.every(token=>exitInReach(map,token,entrance,!actor)))
   throw new GameError(actor?'Подойдите к выбранному выходу на его этаже':'Соберите партию у выбранного выхода на его этаже');
  if(actor&&!gm&&state.combat.active){
-  const problem=movementProblem({scene:map,location,token:actor,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id},entrance,[]);
+  const problem=movementProblem({scene:map,location,token:actor,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id,zoneTriggers:state.combatRules?.zoneTriggers},entrance,[]);
   if(problem)throw new GameError(problem.message,problem.status);
-  const cost=movementCost(map,actor,entrance,[],state.system.id==='d20');
+  const cost=movementCost(map,actor,entrance,[],state.system.id==='d20',state.combatRules?.zoneTriggers===false?undefined:location);
   state.combat.movement={...state.combat.movement,[actor.id]:(state.combat.movement?.[actor.id]??0)+cost};
  }
  if(origin!==location&&departures.some(token=>origin.tokens.some(other=>other.id===token.id)))

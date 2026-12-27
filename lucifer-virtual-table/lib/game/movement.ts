@@ -1,10 +1,12 @@
-import {floorOf} from './floors';
+import {floorMap,floorOf} from './floors';
 import {gridStepPixels} from './grid';
-import {spatialClear,surfacePath} from './floor-geometry';
+import {spatialClear,spatialDistance,surfacePath,type SpatialPoint} from './floor-geometry';
+import {conditionSources} from './condition-sources';
 import type {Scene,Token,WorldState} from './types';
 import {cannotMove,isProne} from './vitality';
 import {mapSize,type Point} from './map-space';
 import {segmentClear} from './vision';
+import {slowInterval,slowingZones} from './spell-zones';
 export function activeCombatToken(state:Pick<WorldState,'combat'>):string|null{return state.combat.currentTokenId!==undefined?state.combat.currentTokenId:state.combat.order[state.combat.turn]??null;}
 export function mapDistance(scene:Scene,a:{x:number;y:number},b:{x:number;y:number},d20=false){
  const dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
@@ -15,37 +17,76 @@ export function mapDistance(scene:Scene,a:{x:number;y:number},b:{x:number;y:numb
  }
  return (d20&&scene.grid==='square'?Math.max(dx,dy):Math.hypot(dx,dy))/scene.gridSize*scene.distance;
 }
-export function movementLeft(state:Pick<WorldState,'combat'>,token:Token):number{return cannotMove(token)||(token.exhaustion??0)>=5?0:Math.max(0,((token.speed??9)+(state.combat.dash?.[token.id]??0))*((token.exhaustion??0)>=2?.5:1)-(state.combat.movement?.[token.id]??0));}
-export function movementCost(scene:Scene,token:Token,to:Point,path:Point[]|undefined,d20:boolean){
+export function walkingSpeed(token:Token){
+ const penalty=Math.max(0,...(token.timedEffects??[]).map(effect=>effect.speedPenalty??0));
+ return cannotMove(token)||(token.exhaustion??0)>=5?0:Math.max(0,(token.speed??9)-penalty)*((token.exhaustion??0)>=2?.5:1);
+}
+export function movementAllowance(combat:WorldState['combat'],token:Token){
+ const used=combat.dashUses?.[token.id]??Math.round((combat.dash?.[token.id]??0)/((token.speed??9)||1));
+ return walkingSpeed(token)*(1+used);
+}
+export function movementLeft(state:Pick<WorldState,'combat'>,token:Token):number{
+ return Math.max(0,movementAllowance(state.combat,token)-(state.combat.movement?.[token.id]??0));
+}
+export function grantDash(combat:WorldState['combat'],token:Token){
+ const used=combat.dashUses?.[token.id]??Math.round((combat.dash?.[token.id]??0)/((token.speed??9)||1));
+ (combat.dashUses??={})[token.id]=used+1;
+ (combat.dash??={})[token.id]=(combat.dash?.[token.id]??0)+(cannotMove(token)?0:token.speed??9);
+}
+
+export function approachesFear(scene:Scene,token:Token,path:SpatialPoint[]){
+ const sources=conditionSources(scene,token,'frightened');
+ if(!sources.length)return false;
+ const gap=(point:SpatialPoint,source:Token)=>floorOf(point)===floorOf(source)&&!point.altitude&&!source.altitude?
+  mapDistance(floorMap(scene,floorOf(point)),point,source,true):spatialDistance(scene,point,source);
+ return sources.some(source=>path.some((point,index)=>gap(point,source)+.001<gap(path[index-1]??token,source)));
+}
+function mergedIntervals(ranges:[number,number][]){
+ const union:[number,number][]=[];
+ for(const [start,end] of ranges.sort((a,b)=>a[0]-b[0])){
+  if(end<=start)continue;
+  const last=union.at(-1);
+  if(last&&start<=last[1])last[1]=Math.max(last[1],end);
+  else union.push([start,end]);
+ }
+ return union;
+}
+const totalFraction=(ranges:[number,number][])=>ranges.reduce((sum,[start,end])=>sum+end-start,0);
+
+export function movementCost(scene:Scene,token:Token,to:Point,path:Point[]|undefined,d20:boolean,spellScene?:Scene){
  const terrain=d20&&!token.altitude?scene.floorZones?.filter(z=>z.difficult&&z.active&&z.floorId===floorOf(token)):undefined;
+ const auras=d20&&spellScene?slowingZones(spellScene,token):[];
+ const base=d20&&isProne(token)?2:1;
+ const position=(point:Point)=>({...point,floorId:token.floorId,altitude:token.altitude});
  let total=0,previous:Point=token;
  for(const point of [...path??[],to]){
   const distance=mapDistance(scene,previous,point,d20);
-  total+=distance*(d20&&isProne(token)?2:1);
+  let difficult:[number,number][]=[];
   if(terrain?.length&&distance>0){
    const step=gridStepPixels(scene.grid,scene.gridSize),dx=point.x-previous.x,dy=point.y-previous.y;
    const length=dx*dx+dy*dy;
-   const intervals=terrain.flatMap(z=>{
+   difficult=mergedIntervals(terrain.flatMap((z):[number,number][]=>{
     const x=z.x-previous.x,y=z.y-previous.y,middle=(x*dx+y*dy)/length;
     const radius=(z.radius*step/scene.distance)**2-(x*dy-y*dx)**2/length;
     if(radius<=0)return [];
     const half=Math.sqrt(radius/length);
     return [[Math.max(0,middle-half),Math.min(1,middle+half)]];
-   }).sort((a,b)=>a[0]-b[0]);
-   let until=0;
-   for(const [a,b] of intervals){
-    total+=distance*Math.max(0,b-Math.max(a,until));
-    until=Math.max(until,b);
-   }
+   }));
   }
+  const slowed=spellScene&&auras.length&&distance>0?mergedIntervals(auras.flatMap(({zone,followsTarget})=>{
+   const interval:[number,number]|undefined=followsTarget?[0,1]:slowInterval(spellScene,zone,position(previous),position(point));
+   return interval?[interval]:[];
+  })):[];
+  const stacked=slowed.reduce((sum,[a,b])=>sum+difficult.reduce((fraction,[c,d])=>fraction+Math.max(0,Math.min(b,d)-Math.max(a,c)),0),0);
+  total+=distance*(base+totalFraction(difficult)+base*totalFraction(slowed)+stacked);
   previous=point;
  }
  return total;
 }
 
-type MovementContext = {scene: Scene; location?:Scene; token?: Token; gm: boolean; userId: string; paused: boolean; combat?: WorldState['combat']; systemId?: string};
+type MovementContext = {scene: Scene; location?:Scene; token?: Token; gm: boolean; userId: string; paused: boolean; combat?: WorldState['combat']; systemId?: string;zoneTriggers?:boolean};
 
-export function movementProblem({scene, location, token, gm, userId, paused, combat, systemId}: MovementContext, to: Point, path: Point[]) {
+export function movementProblem({scene, location, token, gm, userId, paused, combat, systemId,zoneTriggers}: MovementContext, to: Point, path: Point[]) {
   if (!token) return {message: 'Токен не найден', status: 404};
   if (!gm && token.ownerId !== userId) return {message: 'Это чужой персонаж', status: 403};
   const {width, height} = mapSize(scene.mapData);
@@ -53,6 +94,8 @@ export function movementProblem({scene, location, token, gm, userId, paused, com
   if (gm) return null;
   if (paused) return {message: 'Ведущий приостановил игру', status: 403};
   if (cannotMove(token)) return {message: 'Состояние персонажа запрещает перемещение', status: 403};
+  if(systemId==='d20'&&approachesFear(location??scene,token,[...path,to].map(point=>({...point,floorId:token.floorId,altitude:token.altitude}))))
+    return {message:'Испуганный персонаж не может добровольно приблизиться к источнику страха',status:403};
   let from: Point = token;
   for (const point of [...path, to]) {
     const open=location&&token.altitude?spatialClear(location,{...from,altitude:token.altitude,floorId:token.floorId},{...point,altitude:token.altitude,floorId:token.floorId},'movement',false):segmentClear(scene,from,point,'movement');
@@ -64,7 +107,7 @@ export function movementProblem({scene, location, token, gm, userId, paused, com
   const state = {combat};
   if (activeCombatToken(state) !== token.id) return {message: 'Сейчас ход другого участника', status: 403};
   const left = movementLeft(state, token);
-  if (movementCost(scene, token, to, path, systemId === 'd20') > left + .001) {
+  if (movementCost(scene, token, to, path, systemId === 'd20',zoneTriggers===false?undefined:location) > left + .001) {
     return {message: `Недостаточно движения. Осталось ${left.toFixed(1)} ${scene.unit}`, status: 403};
   }
   return null;

@@ -2,6 +2,7 @@ import {rollDice} from './dice';
 import {GameError} from './errors';
 import {abilityFormula} from './equipment';
 import {attributeModifier} from './tokens';
+import {visibleFear} from './condition-sources';
 import type {CheckParticipant,CheckRequest,Command,Member,Token,WorldState} from './types';
 import {checkRequestSchema,maxCheckRequests,newCheckSchema,verdictSchema} from './validation';
 
@@ -42,10 +43,10 @@ function rollParticipant(request:CheckRequest,participant:CheckParticipant){
  participant.result={roll,total};
 }
 
-function checkFormula(token:Token,attribute:string,formula:string,passive?:boolean,condition?:CheckParticipant['circumstance']){
+function checkFormula(token:Token,attribute:string,formula:string,passive?:boolean,condition?:CheckParticipant['circumstance'],fear=false){
  const base=passive?'1d20':formula;
  const selected=condition&&/^1?d20$/i.test(base)?(condition==='advantage'?'2d20kh1':'2d20kl1'):base;
- const effective=abilityFormula(token,attribute,selected);
+ const effective=abilityFormula(token,attribute,selected,fear);
  if(!passive)return effective;
  return effective==='2d20kh1'?'15':effective==='2d20kl1'?'5':'10';
 }
@@ -67,14 +68,15 @@ function checksForRequest(state:WorldState,command:Command) {
   const key=JSON.stringify([target.sceneId,target.tokenId]);
   if(seen.has(key))throw new GameError('Этот персонаж уже добавлен в проверку');
   seen.add(key);
-  const token=state.scenes.find(scene=>scene.id===target.sceneId)?.tokens.find(token=>token.id===target.tokenId);
-  if(!token)throw new GameError('Персонаж для проверки больше не доступен',404);
+  const scene=state.scenes.find(scene=>scene.id===target.sceneId);
+  const token=scene?.tokens.find(token=>token.id===target.tokenId);
+  if(!scene||!token)throw new GameError('Персонаж для проверки больше не доступен',404);
   const skill=data.contest&&target.attribute?target.attribute:data.attribute;
   return {
    attribute:data.contest?skill:undefined,id:crypto.randomUUID(),name:token.name,ownerId:token.ownerId,sceneId:target.sceneId,tokenId:token.id,
    modifier:target.modifier??attributeModifier(token,skill),
    circumstance:target.circumstance,
-   formula:state.system.id==='d20'?checkFormula(token,skill,data.formula,data.passive,target.circumstance):undefined,
+   formula:state.system.id==='d20'?checkFormula(token,skill,data.formula,data.passive,target.circumstance,visibleFear(scene,token)):undefined,
   };
  });
  const usedDice=new Set([...data.formula.matchAll(/d\[([^\]]+)\]/gi)].map(match=>match[1]));
@@ -111,12 +113,13 @@ export function applyCheckCommand(state:WorldState,command:Command,member:Member
   const attribute=checkRequestSchema.shape.attribute.parse(command.attribute);
   request.difficulty=checkRequestSchema.shape.difficulty.parse(command.difficulty);
   for(const participant of request.participants){
-   const token=state.scenes.find(s=>s.id===participant.sceneId)?.tokens.find(t=>t.id===participant.tokenId);
-   if(attribute!==request.attribute&&token){
+   const scene=state.scenes.find(s=>s.id===participant.sceneId);
+   const token=scene?.tokens.find(t=>t.id===participant.tokenId);
+   if(attribute!==request.attribute&&scene&&token){
     if(request.contest)participant.attribute=attribute;
     participant.modifier=attributeModifier(token,attribute);
     if(!participant.result||request.passive){
-     participant.formula=state.system.id==='d20'?checkFormula(token,attribute,request.formula,request.passive,participant.circumstance):undefined;
+     participant.formula=state.system.id==='d20'?checkFormula(token,attribute,request.formula,request.passive,participant.circumstance,visibleFear(scene,token)):undefined;
      if(request.passive)rollParticipant(request,participant);
     }
    }

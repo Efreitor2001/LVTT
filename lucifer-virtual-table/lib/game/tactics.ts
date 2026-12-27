@@ -10,14 +10,15 @@ import {attributeModifier} from './tokens';
 import {incapacitated,prone,isProne,blinded} from './vitality';
 import {segmentClear,visibleOnMap} from './vision';
 import {rollDice} from './dice';
-import type {WorldState,Member,Token,Command,RollResult} from './types';
+import {charmedBy,visibleFear} from './condition-sources';
+import type {Scene,WorldState,Member,Token,Command,RollResult} from './types';
 
 const sizes=['tiny','small','medium','large','huge','gargantuan'];
 export function extraAttacks(actor:Token){
  return Math.max(0,...Object.entries(levelsOf(actor)).map(([id,lv])=>id==='fighter'&&lv>=11?(lv>=20?3:2):lv>=5&&['fighter','barbarian','ranger','paladin','monk'].includes(id)?1:0));
 }
-function check(t:Token,skill:string){
- return rollDice(abilityFormula(t,skill,'1d20')+'+'+attributeModifier(t,skill));
+function check(scene:Scene,t:Token,skill:string){
+ return rollDice(abilityFormula(t,skill,'1d20',visibleFear(scene,t))+'+'+attributeModifier(t,skill));
 }
 function release(s:WorldState,t:Token){
  delete s.combat.tactics?.grapples?.[t.id];
@@ -61,14 +62,18 @@ export function tactic(s:WorldState,m:Member,c:Command){
   if(!other||other===a||other.reserve||!gm&&(other.hidden||!visibleOnMap(map,other,m.userId))||floorOf(other)!==floorOf(a))throw new GameError('Выберите доступную цель');
   if(c.kind!=='search'&&(Math.hypot(mapDistance(map,a,other,true),(a.altitude??0)-(other.altitude??0))>feetToScene(map,5)+.01||!segmentClear(map,a,other,'movement')))throw new GameError('Подойдите вплотную');
   target=other;
+  if(!gm&&attacks&&charmedBy(a,other.id))throw new GameError('Манёвр недоступен против источника очарования',403);
  }
  switch(c.kind){
  case 'ready':
   if(typeof c.text!=='string'||!c.text.trim()||c.text.length>200)throw new GameError('Опишите условие и действие');
   (tactics.ready??={})[a.id]=c.text.trim();
+  if(c.weapon===true)(tactics.readyWeapon??={})[a.id]=true;
+  else delete tactics.readyWeapon?.[a.id];
   name='Подготовка';detail='Действие подготовлено';break;
  case 'trigger':
   if(!tactics.ready?.[a.id]||!canReact(s,a))throw new GameError('Реакция недоступна');
+  if(tactics.readyWeapon?.[a.id])throw new GameError('Выберите цель подготовленной атаки');
   name='Подготовленное действие';detail=tactics.ready[a.id].slice(0,100);
   delete tactics.ready[a.id];break;
  case 'help':
@@ -76,7 +81,7 @@ export function tactic(s:WorldState,m:Member,c:Command){
   name='Помощь';detail='Преимущество на первую атаку союзника против цели';break;
  case 'hide':{
   name='Засада';
-  const roll=check(a,'Скрытность');
+  const roll=check(scene,a,'Скрытность');
   rolls.push(roll);
   const watchers=map.tokens.filter(t=>enemies(t,a)&&!t.reserve&&!incapacitated(t)&&!blinded(t)&&segmentClear(map,t,a,'vision'));
   hit=watchers.every(t=>roll.total>10+attributeModifier(t,'Внимательность'));
@@ -88,7 +93,7 @@ export function tactic(s:WorldState,m:Member,c:Command){
  case 'search':{
   name='Поиск';
   if(blinded(a)||!segmentClear(map,a,target,'vision'))throw new GameError('Цель вне поля зрения');
-  const roll=check(a,'Внимательность');
+  const roll=check(scene,a,'Внимательность');
   rolls.push(roll);
   hit=roll.total>=(tactics.hidden?.[target.id]??Infinity);
   if(hit)delete tactics.hidden?.[target.id];
@@ -103,7 +108,7 @@ export function tactic(s:WorldState,m:Member,c:Command){
    if(hands+Object.values(tactics.grapples??{}).filter(id=>id===a.id).length>=2)throw new GameError('Для захвата нужна свободная рука');
   }
   const defend=(t:Token)=>attributeModifier(t,'Акробатика')>attributeModifier(t,'Атлетика')?'Акробатика':'Атлетика';
-  const first=check(a,escape?defend(a):'Атлетика'),second=check(target,escape?'Атлетика':defend(target));
+  const first=check(scene,a,escape?defend(a):'Атлетика'),second=check(scene,target,escape?'Атлетика':defend(target));
   rolls.push(first,second);hit=first.total>second.total;
   name=escape?'Освобождение':c.kind==='grapple'?'Захват':c.kind==='trip'?'Сбить с ног':'Толчок';
   detail=first.total+' против '+second.total+' · '+(hit?'успех':first.total===second.total?'ничья':'неудача');
@@ -127,5 +132,7 @@ export function tactic(s:WorldState,m:Member,c:Command){
  fight[cost]={...fight[cost],[a.id]:true};
  if(attacks)fight.attacksRemaining={...fight.attacksRemaining,[a.id]:extra?fight.attacksRemaining![a.id]-1:extraAttacks(a)};
  fight.effects=[...(fight.effects??[]).slice(-19),{id:crypto.randomUUID(),kind:'tactic',name,actorId:a.id,targetIds:[target.id],from:{x:a.x,y:a.y},to:{x:target.x,y:target.y},floorId:floorOf(a),
-  radius:0,color:'#edbc75',createdAt:Date.now(),results:[{id:target.id,amount:0,hit,rolls,detail}]}];
+  radius:0,color:'#edbc75',visual:{...featureVisual(String(c.kind)),fromZ:a.altitude,toZ:target.altitude},
+  createdAt:Date.now(),results:[{id:target.id,amount:0,hit,rolls,detail}]}];
 }
+import {featureVisual} from './combat-visuals';

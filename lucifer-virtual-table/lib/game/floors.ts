@@ -8,7 +8,7 @@ export type FloorPosition = Point & {floorId: string};
 export type FloorLink = {
  id: string; name: string; from: FloorPosition; to: FloorPosition; cost: number; oneWay: boolean; openRadius?:number;
 };
-export type FloorZone = FloorPosition & {source?:string;temporary?:boolean;difficult?:boolean;id:string;name:string;radius:number;height:number;active:boolean};
+export type FloorZone = FloorPosition & {source?:string;spellId?:string;tone?:import('./combat-visuals').VisualTone;temporary?:boolean;difficult?:boolean;shape?:'sphere'|'cube';altitude?:number;id:string;name:string;radius:number;height:number;active:boolean};
 export type FloorMap = Pick<Scene, 'rememberFog' | 'explored' | 'surfaceOnly' | 'map' | 'mapData' | 'mapFit' | 'mapRevision' | 'grid' | 'gridSize' | 'distance' | 'unit' | 'fog' | 'visionMode' | 'lighting' | 'walls' | 'drawings'>;
 export type SceneFloor = FloorMap & {id: string; name: string; elevation: number; offsetX: number; offsetY: number};
 

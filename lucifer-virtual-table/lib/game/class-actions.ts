@@ -4,11 +4,12 @@ import {feetToScene} from './area';
 import {rollDice} from './dice';
 import {GameError} from './errors';
 import {floorMap,floorOf} from './floors';
-import {activeCombatToken,mapDistance} from './movement';
+import {activeCombatToken,grantDash,mapDistance} from './movement';
 import {concentrationSave,savingBonus} from './battle';
 import {clearConcentration,damageToken,cannotMove,deathSaves,healToken,incapacitated} from './vitality';
 import {segmentClear,visibleOnMap} from './vision';
 import type {Command,Member,RollResult,Token,WorldState} from './types';
+import {featureVisual} from './combat-visuals';
 
 type Feature={
  id:string;name:string;hint:string;cost?:'actions'|'bonus';combat?:boolean;outOfCombat?:boolean;
@@ -202,7 +203,7 @@ export function applyClassAction(state:WorldState,member:Member,command:Command)
   break;
  case 'step':case 'cunning':
   if(cannotMove(actor))throw new GameError('Герой не может двигаться');
-  fight.dash={...fight.dash,[actor.id]:(fight.dash?.[actor.id]??0)+(actor.speed??9)};
+  grantDash(fight,actor);
   detail='Рывок';
   break;
  case 'hands':{
@@ -263,6 +264,7 @@ export function applyClassAction(state:WorldState,member:Member,command:Command)
  fight.effects=[...(fight.effects??[]).slice(-19),{
   id:crypto.randomUUID(),actorId:actor.id,targetIds:[target.id],name:feature.name,kind:'feature',floorId:floorOf(actor),
   from:{x:actor.x,y:actor.y},to:{x:target.x,y:target.y},radius:0,color:amount?'#91e4b3':'#e9b881',
+  visual:{...featureVisual(feature.id),fromZ:actor.altitude,toZ:target.altitude},
   createdAt:Date.now(),results:[{id:target.id,hit:true,amount,rolls,detail}],
  }];
 }

@@ -68,3 +68,45 @@ test('home, registration and demo fit a narrow phone', async ({page}) => {
  expect((await inspector.boundingBox())!.x).toBeGreaterThanOrEqual(canvas!.x + canvas!.width);
  await fits();
 });
+
+test('table controls keep separate hit areas and the mobile menu preserves the board position', async ({page}) => {
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ for (const width of [1440, 1060, 390, 320]) {
+  await page.setViewportSize({width, height: 844});
+  for (const selector of ['.map-tools', '.drawing-tools', '.quick-dice', '.scene-controls', '.board-view-switch', '.activity-tabs']) {
+   const distance = await page.locator(selector).evaluate(group => {
+    const rects = Array.from(group.querySelectorAll('button'), b => b.getBoundingClientRect());
+    return Math.min(...rects.slice(1).map((rect,i) => Math.max(rect.left-rects[i].right, rect.top-rects[i].bottom)));
+   });
+   expect(distance, selector + ' at ' + width).toBeGreaterThanOrEqual(5);
+  }
+ }
+ await page.setViewportSize({width:320,height:720});
+ const undo=page.getByRole('button',{name:'Убрать последний рисунок'});
+ await expect(undo).toBeInViewport({ratio:1});
+ await undo.click({trial:true});
+ const board = page.locator('.board');
+ const before = await board.boundingBox();
+ await page.getByRole('button', {name: 'Показать панель кампании'}).click();
+ await expect(page.getByRole('button', {name: 'Каталог SRD'})).toBeInViewport();
+ expect(await board.boundingBox()).toEqual(before);
+ await page.getByRole('button', {name: 'Свернуть панель кампании'}).click();
+ await page.getByRole('tab', {name: 'Герои'}).click();
+ await page.locator('.character-card').first().click();
+ const sheet = page.getByRole('dialog');
+ const ruling = await sheet.getByRole('button', {name: 'Решение мастера'}).boundingBox();
+ const tabs = await sheet.getByRole('navigation', {name: 'Разделы персонажа'}).boundingBox();
+ expect(tabs!.y - ruling!.y - ruling!.height).toBeGreaterThanOrEqual(10);
+});
+
+test('the home invitation form accepts a code or a full link and keeps the destination local', async ({page}) => {
+ const code = '01234567-89ab-cdef-0123-456789abcdef';
+ for (const input of [code, 'https://example.test/join?invite=' + code]) {
+  await page.goto('/');
+  await page.getByLabel('Присоединиться к игре').fill(input);
+  await page.getByRole('button', {name: 'Войти по приглашению'}).click();
+  await expect(page).toHaveURL(/\/login\?returnTo=/);
+  expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/join?invite=' + code);
+ }
+});

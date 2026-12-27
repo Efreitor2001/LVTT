@@ -5,13 +5,15 @@ import {SpellStudy} from './SpellStudy';
 import {Advancement} from './Advancement';
 import {ClassActions} from './ClassActions';
 import {classActions} from '../../lib/game/class-actions';
-import {Backpack,Sparkles,Check,Dices,Moon,Plus,Trash2,UserRound} from 'lucide-react';
+import {Backpack,Sparkles,BookOpen,TrendingUp,Check,Dices,Moon,Plus,Trash2,UserRound} from 'lucide-react';
 import {activeCombatToken} from '../../lib/game/movement';
 import {incapacitated} from '../../lib/game/vitality';
 import {attributeModifier,skills,sheetFormula} from '../../lib/game/tokens';
 import {abilityNames,savingBonus,savingDice} from '../../lib/game/battle';
 import {abilityFormula,armorClass,equipmentList,weaponStats} from '../../lib/game/equipment';
 import {hitDie,longRestWait,potions} from '../../lib/game/rest';
+import {activeRollEffects} from '../../lib/game/timed-effects';
+import {visibleFear} from '../../lib/game/condition-sources';
 import type {Command,InventoryItem,Token,World} from '../../lib/game/types';
 
 type Props={
@@ -128,25 +130,30 @@ export function Adventurer({children,userId,onRoll,rollControl,...props}:Props&{
 }){
  const [tab,setTab]=useState<'sheet'|'rolls'|'pack'|'class'|'level'|'spells'>('sheet');
  const {world,token}=props,system=world.state.system;
+ const scene=world.state.scenes.find(item=>item.id===world.state.activeScene)!;
  if(world.role!=='gm'&&token.ownerId!==userId)return children;
  const attributes=[...new Set([...system.attributes,...Object.keys(token.attributes).filter(key=>system.id!=='d20'||!Object.hasOwn(skills,key))])];
  function rollButton(name:string,bonus:number,label=name,dice:string|null='1d20'){
   if(!dice)return <button key={name} type="button" className="secondary" disabled>{name} · автоматический провал</button>;
   const base=sheetFormula(system,bonus);
-  const formula=system.id==='d20'&&label===name?abilityFormula(token,name,base):base.replace(/^1d20/,dice);
+  const baseRoll=system.id==='d20'&&label===name?abilityFormula(token,name,base,visibleFear(scene,token)):base.replace(/^1d20/,dice);
+  const formula=baseRoll+(system.id==='d20'&&label!==name?activeRollEffects(token):'');
   return <button key={name} type="button" className="secondary" aria-label={label+' '+(bonus>=0?'+':'')+bonus} onClick={()=>onRoll(formula,token.name+' · '+label)}>
-   <span>{name}{formula!==base?formula.includes('kh1')?' · преимущество':' · помеха':''}</span><strong>{bonus>=0?'+':''}{bonus}</strong>
+   <span>{name}{baseRoll!==base?baseRoll.includes('kh1')?' · преимущество':' · помеха':''}</span><strong>{bonus>=0?'+':''}{bonus}</strong>
   </button>;
  }
- return <>
-  <div className="session-tabs">
+ return <div className="character-book">
+  <nav className="session-tabs" aria-label="Разделы персонажа" onClick={event=>{
+    if ((event.target as Element).closest('button')) event.currentTarget.closest('.modal-content')?.scrollTo(0, 0);
+  }}>
    <button className="secondary" aria-pressed={tab==='sheet'} onClick={()=>setTab('sheet')}><UserRound size={15}/>Лист</button>
    <button className="secondary" aria-pressed={tab==='rolls'} onClick={()=>setTab('rolls')}><Dices size={15}/>Броски</button>
-   {system.id==='d20'&&token.classId&&!token.monsterId&&Object.keys(token.maxSpellSlots??token.spellSlots??{}).length>0&&<button type="button" className="secondary" aria-pressed={tab==='spells'} onClick={()=>setTab('spells')}>Заклинания</button>}
-   {system.id==='d20'&&token.classId&&!token.monsterId&&<button type="button" className="secondary" aria-pressed={tab==='level'} onClick={()=>setTab('level')}>Развитие</button>}
+   {system.id==='d20'&&token.classId&&!token.monsterId&&Object.keys(token.maxSpellSlots??token.spellSlots??{}).length>0&&<button type="button" className="secondary" aria-pressed={tab==='spells'} onClick={()=>setTab('spells')}><BookOpen size={15}/>Заклинания</button>}
+   {system.id==='d20'&&token.classId&&!token.monsterId&&<button type="button" className="secondary" aria-pressed={tab==='level'} onClick={()=>setTab('level')}><TrendingUp size={15}/>Развитие</button>}
    {system.id==='d20'&&(token.concentration||classActions(token).length>0||token.classId==='warlock')&&<button type="button" className="secondary" aria-pressed={tab==='class'} onClick={()=>setTab('class')}><Sparkles size={15}/>Класс</button>}
    <button className="secondary" aria-pressed={tab==='pack'} onClick={()=>setTab('pack')}><Backpack size={15}/>Рюкзак и отдых</button>
-  </div>
+  </nav>
+  <div className="character-page">
   <div hidden={tab!=='sheet'}>{children}</div>
   {tab==='rolls'&&<div className="adventure-panel">
    {rollControl}<h3>Характеристики</h3>
@@ -162,7 +169,8 @@ export function Adventurer({children,userId,onRoll,rollControl,...props}:Props&{
   {tab==='level'&&<Advancement {...props}/>}
   {tab==='class'&&<div className="adventure-panel">{rollControl}<ClassActions {...props}/></div>}
   {tab==='pack'&&<BackpackPanel {...props}/>}
- </>;
+  </div>
+ </div>;
 }
 
 export function SkillBonuses({token,onChange,canEdit}:{token:Token;onChange:(attributes:Token['attributes'])=>void;canEdit:boolean}){

@@ -6,6 +6,8 @@ import {rulingInput} from './validation';
 import {floorOf,inFloorBounds} from './floors';
 import {environmentalDamage} from './battle';
 import {healToken,incapacitated,clearConcentration} from './vitality';
+import {movementAllowance} from './movement';
+import {conditionKey} from './srd-ru';
 
 export type Ruling=NonNullable<WorldState['rulings']>[number];
 export type Decision=z.infer<typeof rulingInput>;
@@ -69,7 +71,7 @@ export function applyRuling(state:WorldState,command:Command,member:Member){
  if(resource){
   if(!state.combat.active)throw new GameError('Сейчас нет боя');
   if(resource==='movement'){
-   state.combat.movement={...state.combat.movement,[actor.id]:refund?0:(actor.speed??9)+(state.combat.dash?.[actor.id]??0)};
+   state.combat.movement={...state.combat.movement,[actor.id]:refund?0:movementAllowance(state.combat,actor)};
   }else{
    state.combat[resource]={...state.combat[resource],[actor.id]:!refund};
    if(resource==='actions')state.combat.attacksRemaining={...state.combat.attacksRemaining,[actor.id]:0};
@@ -99,9 +101,22 @@ export function applyRuling(state:WorldState,command:Command,member:Member){
  }
  if(health<0)environmentalDamage(state,target,-health,{privateTo:decision.verdict.audience==='all'?undefined:decision.verdict.audience==='owner'?actor.ownerId??'gm':'gm'});
  if(health>0)healToken(target,health,true);
- if(condition&&!target.conditions.includes(condition)){
-  target.conditions.push(condition);
-  if(incapacitated(target))clearConcentration(scene,target);
+ if(condition){
+  const key=conditionKey(condition),same=(name:string)=>conditionKey(name)===key;
+  if(decision.conditionMode==='remove'){
+   target.conditions=target.conditions.filter(name=>!same(name));
+   target.statusEffects=target.statusEffects?.filter(effect=>!same(effect.condition));
+   if(key==='grappled')delete state.combat.tactics?.grapples?.[target.id];
+   if(key==='stunned')delete target.stunnedBy;
+  }else{
+   if(!target.conditions.some(same))target.conditions.push(condition);
+   if(decision.conditionRounds||key==='frightened'||key==='charmed'){
+    const effects=(target.statusEffects??[]).filter(effect=>!(effect.sourceId===actor.id&&same(effect.condition)));
+    target.statusEffects=[...effects,{id:crypto.randomUUID(),condition,sourceId:actor.id,rounds:decision.conditionRounds??1,
+     concentration:false,manual:!decision.conditionRounds||undefined}];
+   }
+   if(incapacitated(target))clearConcentration(scene,target);
+  }
  }
  if(record)record.decision=decision;
  else records.push({id,createdAt:Date.now(),sceneId:scene.id,actor:actor.id,actorName:actor.name,ownerId:actor.ownerId,title:decision.title,decision});

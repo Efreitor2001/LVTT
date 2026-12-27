@@ -4,7 +4,7 @@ import Brand from '../Brand';
 import {useRouter} from 'next/navigation';
 import { useCallback,useEffect,useRef,useState ,useLayoutEffect} from 'react';
 import {
- ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Dices, Download,
+ ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Dices, Download,
  Eye, EyeOff, Flame, FolderOpen, Grid2X2, Heart, Keyboard, Library, LockKeyhole, LogIn,
  Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pause, PencilRuler, PictureInPicture2, Play, Plus,
  Search, Send, Settings2, Shield, Swords, Upload, UserPlus, Users, Volume2, VolumeX, WifiOff, X,
@@ -38,6 +38,7 @@ import MapEditor from './MapEditor';
 import BattlePanel,{BattleLog,type Aim,type AreaAim} from './BattlePanel';
 import PersonalTokenPicker from './PersonalTokenPicker';
 import {activeCombatToken} from '../../lib/game/movement';
+import {legendaryActors,legendaryPoints,resistanceUses} from '../../lib/game/battle';
 import {useRoomSync} from '../../hooks/use-room-sync';
 import {invitationPath, loginPath, worldPath} from '../../lib/table-routes';
 import {vitalityLabel} from '../../lib/game/vitality';
@@ -48,6 +49,8 @@ import {useTableAudio} from '../../hooks/use-table-audio';
 import {useDiceAudio} from '../../hooks/use-dice-audio';
 import {Coins, Hammer, MessagesSquare} from 'lucide-react';
 import {Workshop} from './Workshop';
+import {LairTurn} from './LairTurn';
+import {InitiativeControls} from './InitiativeControls';
 import {HeroLibrary} from '../account/HeroLibrary';
 import {Treasury} from './Treasury';
 import {Adventurer} from './Adventurer';
@@ -97,7 +100,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  const notify=useCallback((text:string)=>{setToast(text);if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(''),5000);},[]);
  const diceAudio=useDiceAudio(),stopDiceAudio=diceAudio.stop;
  // Only the client rolling with advantage/disadvantage sees the dice dialog.
- // Hold its finisher locally without changing the shared combat log or token HP.
+ // Hold the local effect until the dice dialog clears, without changing the shared combat log.
  const [delayedStrike,setDelayedStrike]=useState<{id:string;start?:number}|null>(null);
  const closeAnimation=useCallback(()=>{
   stopDiceAudio();
@@ -107,6 +110,19 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  },[stopDiceAudio]);
  const showBattleRoll=useCallback((roll:RollResult)=>setAnimation({roll,custom:[]}),[]);
  const gm=world.role==='gm',isDemo=world.id==='demo',state=world.state,scene=state.scenes.find(s=>s.id===state.activeScene)!,token=scene.tokens.find(t=>t.id===selected),uid=user?.id??'demo';
+ const sceneList=useRef<HTMLUListElement>(null);
+ useLayoutEffect(()=>{
+  const list=sceneList.current;
+  const current=list?.querySelector<HTMLElement>('[aria-current="true"]');
+  if(!list||!current||!list.clientWidth)return;
+  const rect=current.getBoundingClientRect(), bounds=list.getBoundingClientRect();
+  if(rect.left<bounds.left)list.scrollLeft+=rect.left-bounds.left;
+  else if(rect.right>bounds.right)list.scrollLeft+=rect.right-bounds.right;
+ },[state.activeScene,sidebar,compactSidebar,activityOpen]);
+ function scrollScenes(direction:number){
+  const list=sceneList.current;
+  if(list)list.scrollBy({left:direction*list.clientWidth*.85});
+ }
  const [visibility,setVisibility]=useState('all'),[address,setAddress]=useState('all');
  const [drafts,setDrafts]=useState<Record<string,string>>({});
  const draftKey=world.id+'/'+address,message=drafts[draftKey]??'';
@@ -137,6 +153,8 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  },[readKey,viewingChat,newestPrivate,chatFloating]);
  const [surprise,setSurprise]=useState<string[]>([]),[voluntary,setVoluntary]=useState(false);
  const reaction=state.interrupt;
+ const resistance=gm?state.resistancePrompt:undefined;
+ const resistanceTarget=resistance?scene.tokens.find(t=>t.id===resistance.hits[0]?.targetId):undefined;
  const [checkActor,setCheckActor]=useState<string>();
  const rulings=state.rulings??[],proposals=rulings.filter(r=>!r.decision&&!r.closed);
  const rulingLabel=gm?'Решение мастера':'Предложить действие';
@@ -212,14 +230,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
   }
   list.scrollTop=list.scrollHeight-list.clientHeight-chatScroll.current;
  },[]);
+ // Measure after FloatingChat has applied its saved size, before the browser paints.
  useLayoutEffect(()=>{
   const list=log.current;
   if(list&&(chatFloating||activityOpen&&tab==='chat'))positionChat(list);
  },[events,state.checks,state.rulings,tab,chatFloating,activityOpen,positionChat]);
- const attachChatLog=useCallback((list:HTMLDivElement|null)=>{
-  log.current=list;
-  if(list)positionChat(list);
- },[positionChat]);
  const audio=useTableAudio(state.ambience,state.ambienceStartedAt,notify);
  const [tracks,setTracks]=useState<{worldId:string;sounds:CampaignSound[]}|null>(null),[soundProgress,setSoundProgress]=useState<number|null>(null);
  const uploadingSound=soundProgress!==null;
@@ -237,7 +252,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  async function command(c:Command):Promise<boolean>{
   if(c.type==='move'&&gm&&voluntary)c={...c,voluntary:true};
   if(c.type==='combat.start')c={...c,surprised:surprise};
-  if(['combat.act','combat.tactic','combat.feature','combat.death-save','combat.next','combat.end-turn','token.fall','token.damage'].includes(c.type))c={...c,audience:visibility};
+  if(['combat.act','combat.tactic','combat.feature','combat.death-save','combat.next','combat.end-turn','combat.lair','combat.prepare-spell','combat.release-spell','token.fall','token.damage'].includes(c.type))c={...c,audience:visibility};
   if(busy.current){notify('Дождитесь сохранения текущего действия');return false;}
   busy.current=true;setPending(true);
   const w=worldRef.current,isMove=c.type==='move'&&typeof c.gestureId==='string';
@@ -262,13 +277,13 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
    if(c.type==='combat.start'||c.type==='combat.stop'){setSurprise([]);setVoluntary(false);}
    if(next.version>=worldRef.current.version){
     const updated={...worldRef.current,...next};worldRef.current=updated;setWorld(updated);
-    if(c.type==='combat.act'||c.type==='combat.death-save'){
+     if(c.type==='combat.act'||c.type==='combat.release-spell'||c.type==='combat.death-save'){
      const effect=next.state.combat.effects?.at(-1);
      if(effect&&effect.actorId===c.actorId&&effect.id!==w.state.combat.effects?.at(-1)?.id){
       const rolls=effect.results.flatMap(result=>result.rolls),criticalSounds=rolls.flatMap(naturalRolls);
       const paired=rolls.find(roll=>rollSelections(roll).some(Boolean));
       if(paired){
-       if(effect.results.some(r=>r.finisher))setDelayedStrike({id:effect.id});
+       setDelayedStrike({id:effect.id});
        setAnimation(current=>current??{roll:paired,custom:[],criticalSounds});
       }
       else diceAudio.critical(criticalSounds);
@@ -383,7 +398,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       </button>}
      <button className="secondary" type="button" onClick={showRulings}>{rulingLabel}{proposals.length?' · '+proposals.length:''}</button>
     </div>
-    <div className="event-list" ref={attachChatLog} onScroll={event=>{
+    <div className="event-list" ref={log} onScroll={event=>{
      const list=event.currentTarget;
      chatScroll.current=Math.max(0,list.scrollHeight-list.clientHeight-list.scrollTop);
      if(chatScroll.current<60&&unread&&newestPrivate&&!document.hidden){
@@ -479,9 +494,10 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
   pending,
   change:gm&&!playerPreview?value=>void command({type:'time.set',value}):undefined,
  };
- const viewScene=playerPreview?playerView(state,'preview').scenes[0]:scene;
+ const previewState=playerPreview?playerView(state,'preview'):undefined;
+ const viewScene=previewState?.scenes[0]??scene;
  const sceneForBoard=playerPreview?floorMap(viewScene,floorId):boardMap;
- const floorEffects=(state.combat.effects??[]).filter(effect=>(effect.floorId??groundFloor)===floorId)
+ const floorEffects=((previewState??state).combat.effects??[]).filter(effect=>(effect.floorId??groundFloor)===floorId)
   .map(effect=>effect.id===delayedStrike?.id&&delayedStrike.start!==undefined?{...effect,createdAt:delayedStrike.start}:effect);
  const heldForDice=delayedStrike?.start===undefined?delayedStrike?.id:undefined;
  const floorControls=<FloorControls scene={viewScene} id={floorId} choose={chooseFloor} gm={gm&&!playerPreview} edit={()=>setModal('floors')}
@@ -499,6 +515,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
    className={['app-shell', !sidebar && 'left-closed', compactSidebar && 'compact-open', !activityOpen && 'activity-closed'].filter(Boolean).join(' ')}
   >
    <header className="topbar table-ui">
+    <Brand/>
     <button
      className="icon-button compact-sidebar-toggle"
      aria-label={compactSidebar ? 'Свернуть панель кампании' : 'Показать панель кампании'}
@@ -508,7 +525,6 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     >
      {compactSidebar ? <X size={20}/> : <Menu size={20}/>}
     </button>
-    <Brand/>
     <button
      className="icon-button desktop-sidebar-toggle"
      aria-label={sidebar ? 'Свернуть панель кампании' : 'Показать панель кампании'}
@@ -524,22 +540,43 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      <span>{world.title}</span>
      <ChevronDown size={14}/>
     </button>
-    <div className={'room-bar ' + (isDemo ? 'demo-room' : 'shared-room')}>
-     {connected ? <Users size={17}/> : <WifiOff size={17}/>}
-     <div className="room-details">
-      <strong>{isDemo ? 'Локальное демо' : 'Общая комната'}</strong>
-      <span className="connection">
-       {isDemo ? 'В демо у каждого браузера свой стол.' : !connected ? 'Переподключение…' : pending ? 'Сохранение…' : room.online ? 'Все изменения сохранены' : 'Подключаем синхронизацию…'}
-      </span>
+    <div className="table-heading">
+     <div className="table-title" title={[scene.name, scene.subtitle].filter(Boolean).join(" · ")}>
+      <h1>{scene.name}</h1>
+      {scene.subtitle && <p>{scene.subtitle}</p>}
      </div>
-     {isDemo ? (
-      <button className="secondary" aria-label="Создать общую кампанию" onClick={beginShared}><Plus size={16}/>Создать кампанию</button>
-     ) : (
-      <button className="icon-button" aria-label="Скопировать ссылку комнаты" title="Ссылка для действующих участников" onClick={() => void copy(location.origin + worldPath(world.id))}>
-       <Copy size={16}/>
-      </button>
-     )}
+     <div className="table-heading-actions">
+      <SessionBar world={world} scene={scene} uid={uid} region={()=>setModal('region')} overview={()=>{setToast('');setModal('summary');}}/>
+      {gm && (<>
+       <button className="secondary scene-editor-button" aria-label="Редактор карт" title="Редактор карт" onClick={() => setModal('map-editor')}>
+        <PencilRuler size={16}/><span>Редактор карт</span>
+       </button>
+       <div className="control-group scene-controls" role="group" aria-label="Управление сценой">
+        <button
+         className="icon-button"
+         aria-label="Предпросмотр игрока"
+         title="Предпросмотр игрока"
+         aria-pressed={playerPreview}
+         onClick={() => setPlayerPreview(!playerPreview)}
+        >
+         <Eye size={17}/>
+        </button>
+        <button
+         className="icon-button"
+         aria-label={state.paused ? 'Продолжить игру' : 'Приостановить игру'}
+         title={state.paused ? 'Продолжить игру' : 'Приостановить игру'}
+         onClick={() => void command({type: 'pause'})}
+        >
+         {state.paused ? <Play size={17}/> : <Pause size={17}/>}
+        </button>
+        <button className="icon-button" aria-label="Настроить сцену" title="Настроить сцену" onClick={() => setModal('scene')}>
+         <Settings2 size={17}/>
+        </button>
+       </div>
+      </>)}
+     </div>
     </div>
+
     <div className="topbar-actions">
      {gm&&proposals.length>0&&<button className="secondary check-notification" title="Рассмотреть предложения" aria-label="Открыть предложения" onClick={showRulings}><ClipboardCheck size={15}/>{proposals.length}</button>}
      {unread>0&&<button type="button" className="secondary check-notification" aria-label={'Непрочитанные ЛС · '+unread} onClick={()=>{chatScroll.current=0;setChatFloating(true);if(log.current)positionChat(log.current);}}><MessageSquare size={15}/>{unread}</button>}
@@ -569,10 +606,21 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     </div>
    </header>
 
-   <aside className="campaign-sidebar table-ui" id="campaign-sidebar" aria-label="Панель кампании">
+   {compactSidebar && <button className="drawer-scrim" aria-label="Закрыть меню" onClick={() => setCompactSidebar(false)}/>}
+   <aside className="campaign-sidebar table-ui" id="campaign-sidebar" aria-label="Панель кампании"
+    onKeyDown={event => {
+     if (event.key === 'Escape' && compactSidebar) {
+      setCompactSidebar(false);
+      document.querySelector<HTMLButtonElement>('.compact-sidebar-toggle')?.focus();
+     }
+    }}>
     <section className="sidebar-section sidebar-scenes" aria-labelledby="scenes-heading">
      <div className="section-heading">
-      <h2 id="scenes-heading">Сцены</h2>
+      <h2 id="scenes-heading">Сцены <span>{state.scenes.length}</span></h2>
+      {state.scenes.length>3&&<>
+       <button className="icon-button" aria-label="Прокрутить сцены назад" onClick={()=>scrollScenes(-1)}><ChevronLeft size={18}/></button>
+       <button className="icon-button" aria-label="Прокрутить сцены вперёд" onClick={()=>scrollScenes(1)}><ChevronRight size={18}/></button>
+      </>}
       {gm && (
        <button
         className="icon-button"
@@ -587,11 +635,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        </button>
       )}
      </div>
-     <ul className="scene-list">
+     <ul className="scene-list" ref={sceneList}>
       {state.scenes.map(s => (
        <li key={s.id}>
         <button
-         className="scene-card"
+         className="scene-card" title={s.name}
          aria-current={s.id === state.activeScene ? 'true' : undefined}
          disabled={!gm}
          onClick={() => void command({type: 'scene.activate', id: s.id})}
@@ -613,19 +661,38 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     <nav className="sidebar-section sidebar-tools" aria-labelledby="tools-heading">
      <div className="section-heading"><h2 id="tools-heading">Инструменты</h2></div>
      <div className="sidebar-links">
-      <button onClick={() => setModal('catalog')}><Library size={17}/>Каталог SRD</button>
-      {gm&&state.system.id==='d20'&&<button onClick={()=>setModal('workshop')}><Hammer size={17}/>Мастерская ведущего</button>}
-      {state.system.id==='d20'&&<button onClick={()=>setModal('treasury')}><Coins size={17}/>Добыча и торговля</button>}
-      <button onClick={() => openNote()}><BookOpen size={17}/>Журнал кампании</button>
-      <button onClick={() => setModal('dice')}><Dices size={17}/>Библиотека костей</button>
-      <button onClick={() => setModal('system')} aria-label="Правила системы">
-       <Shield size={17}/><span>Правила системы<small>{state.system.name}</small></span>
+      <button title="Каталог SRD" aria-label="Каталог SRD" onClick={() => setModal('catalog')}><Library size={21}/><span>Каталог</span></button>
+      {gm&&state.system.id==='d20'&&<button title="Мастерская ведущего" aria-label="Мастерская ведущего" onClick={()=>setModal('workshop')}><Hammer size={21}/><span>Мастерская</span></button>}
+      {state.system.id==='d20'&&<button title="Добыча и торговля" aria-label="Добыча и торговля" onClick={()=>setModal('treasury')}><Coins size={21}/><span>Добыча</span></button>}
+      <button title="Журнал кампании" aria-label="Журнал кампании" onClick={() => openNote()}><BookOpen size={21}/><span>Журнал</span></button>
+      <button title="Библиотека костей" aria-label="Библиотека костей" onClick={() => setModal('dice')}><Dices size={21}/><span>Кости</span></button>
+      <button onClick={() => setModal('system')} aria-label="Правила системы" title={state.system.name}>
+       <Shield size={21}/><span>Правила</span>
       </button>
-      <button onClick={() => setModal('help')}><Keyboard size={17}/>Горячие клавиши</button>
-      <button onClick={() => setModal('settings')}><Settings2 size={17}/>Настройки стола</button>
+      <button title="Горячие клавиши" aria-label="Горячие клавиши" onClick={() => setModal('help')}><Keyboard size={21}/><span>Клавиши</span></button>
+      <button title="Настройки стола" aria-label="Настройки стола" onClick={() => setModal('settings')}><Settings2 size={21}/><span>Настройки</span></button>
      </div>
     </nav>
 
+   </aside>
+
+   <footer className="table-status table-ui">
+    <div className={'room-bar ' + (isDemo ? 'demo-room' : 'shared-room')}>
+     {connected ? <Users size={17}/> : <WifiOff size={17}/>}
+     <div className="room-details">
+      <strong>{isDemo ? 'Локальное демо' : 'Общая комната'}</strong>
+      <span className="connection">
+       {isDemo ? 'В демо у каждого браузера свой стол.' : !connected ? 'Переподключение…' : pending ? 'Сохранение…' : room.online ? 'Все изменения сохранены' : 'Подключаем синхронизацию…'}
+      </span>
+     </div>
+     {isDemo ? (
+      <button className="secondary" aria-label="Создать общую кампанию" onClick={beginShared}><Plus size={16}/>Создать кампанию</button>
+     ) : (
+      <button className="icon-button" aria-label="Скопировать ссылку комнаты" title="Ссылка для действующих участников" onClick={() => void copy(location.origin + worldPath(world.id))}>
+       <Copy size={16}/>
+      </button>
+     )}
+    </div>
     <section className="sidebar-section sidebar-players" aria-labelledby="players-heading">
      <div className="section-heading"><h2 id="players-heading">За столом</h2></div>
      <ul className="member-list">
@@ -675,46 +742,9 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      </>:<p className="muted">{soundName}</p>}
      {state.ambience!=='none'&&!audio.ready&&!audio.muted&&<button className="secondary sound-unlock" onClick={audio.toggle}>Включить звук</button>}
     </section>
-   </aside>
+   </footer>
 
    <main className="table-main table-ui">
-    <div className="table-heading">
-     <div className="table-title">
-      <h1>{scene.name}</h1>
-      {scene.subtitle && <p>{scene.subtitle}</p>}
-     </div>
-     <div className="table-heading-actions">
-      <SessionBar world={world} scene={scene} uid={uid} region={()=>setModal('region')} overview={()=>{setToast('');setModal('summary');}}/>
-      {gm && (<>
-       <button className="secondary scene-editor-button" aria-label="Редактор карт" title="Редактор карт" onClick={() => setModal('map-editor')}>
-        <PencilRuler size={16}/><span>Редактор карт</span>
-       </button>
-       <div className="control-group scene-controls" role="group" aria-label="Управление сценой">
-        <button
-         className="icon-button"
-         aria-label="Предпросмотр игрока"
-         title="Предпросмотр игрока"
-         aria-pressed={playerPreview}
-         onClick={() => setPlayerPreview(!playerPreview)}
-        >
-         <Eye size={17}/>
-        </button>
-        <button
-         className="icon-button"
-         aria-label={state.paused ? 'Продолжить игру' : 'Приостановить игру'}
-         title={state.paused ? 'Продолжить игру' : 'Приостановить игру'}
-         onClick={() => void command({type: 'pause'})}
-        >
-         {state.paused ? <Play size={17}/> : <Pause size={17}/>}
-        </button>
-        <button className="icon-button" aria-label="Настроить сцену" title="Настроить сцену" onClick={() => setModal('scene')}>
-         <Settings2 size={17}/>
-        </button>
-       </div>
-      </>)}
-     </div>
-    </div>
-
     <div className="map-frame">
      <Board
       worldId={world.id}
@@ -743,6 +773,14 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
         <div>{state.shieldPrompt.slots.map(level=><button key={level} className="primary" disabled={pending}
          onClick={()=>void command({type:'combat.shield',id:state.shieldPrompt!.id,slot:level})}>Щит · {level} ур.</button>)}
          <button className="secondary" disabled={pending} onClick={()=>void command({type:'combat.shield',id:state.shieldPrompt!.id,slot:null})}>Пропустить</button>
+        </div>
+       </div>}
+       {resistance&&resistanceTarget&&<div className="shield-choice table-ui" role="region" aria-label="Легендарное сопротивление">
+        <strong>{resistanceTarget.name} · Легендарное сопротивление</strong>
+        <small>{resistance.effect.name} · спасбросок провален. Осталось применений {resistanceUses(resistanceTarget)}.</small>
+        <div>
+         <button className="primary" type="button" disabled={pending} onClick={()=>void command({type:'combat.resistance',id:resistance.id,accept:true})}>Засчитать успех</button>
+         <button className="secondary" type="button" disabled={pending} onClick={()=>void command({type:'combat.resistance',id:resistance.id,accept:false})}>Оставить провал</button>
         </div>
        </div>}
        {modal==='rulings'&&<Rulings key={world.id} context={rulingContext} world={world} uid={uid} selected={rulingContext?.actor??selected} pending={pending} notice={toast} command={command} close={()=>setModal(null)}
@@ -779,6 +817,10 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       onCancelAim={()=>setAiming(false)}
       onTarget={point => { setAim({...point,floorId}); setAiming(false); }}
      />
+    </div>
+
+    <section className="dice-console" aria-label="Броски костей">
+     <div className="roll-context">
      <div className="board-footer">
       <span><Users size={14}/>Персонажи <strong>{sceneForBoard.tokens.length}</strong></span>
       <span>
@@ -787,9 +829,6 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        {boardMap.grid !== 'none' && <span>· {boardMap.distance.toLocaleString('ru-RU')} {boardMap.unit} / кл.</span>}
       </span>
      </div>
-    </div>
-
-    <section className="dice-console" aria-label="Броски костей">
      <div className="macro-bar">
       <h2 className="macro-heading" title={macroToken?.name}>Макросы{macroToken&&<span>{macroToken.name}</span>}</h2>
       <div className="macro-buttons" role="group" aria-label={macroToken?'Макросы '+macroToken.name:'Макросы персонажа'}>
@@ -808,6 +847,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
         <Plus size={17}/>
        </button>
       )}
+     </div>
      </div>
      <div className="dice-tray">
       <div className="dice-picker">
@@ -891,6 +931,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        <div className="panel-content">
         {state.combat.active ? (
          <>
+           {gm&&state.combat.legendary?.window&&<div className="vitality-card">
+            <strong>Легендарные действия</strong>
+            {legendaryActors(state,state.combat.legendary.window.after).map(actor=><button key={actor.id} type="button" className="secondary"
+             aria-pressed={battleActorId===actor.id} onClick={()=>setSelected(actor.id)}>{actor.name} · {legendaryPoints(state,actor)} из {actor.legendaryMax}</button>)}
+           </div>}
           {state.combat.order.map(id => {
            const t = scene.tokens.find(t => t.id === id);
            return t ? (
@@ -901,13 +946,18 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
             </button>
            ) : null;
           })}
+          {gm&&!state.combat.lair?.window&&!state.combat.legendary?.window&&!resistance&&<InitiativeControls key={state.combat.encounterId??scene.id}
+           scene={scene} combat={state.combat} command={command} pending={pending}/>}
           <button type="button" className="secondary" onClick={showRulings}>{rulingLabel}</button>
           <Audience world={world} value={visibility} change={setVisibility} label="Видимость боевого броска"/>
           {gm&&state.system.id==='d20'&&<label className="check-label"><input type="checkbox" checked={voluntary} onChange={e=>setVoluntary(e.target.checked)}/>Обычное движение мастером с реакциями</label>}
-          <BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify} onShowRoll={showBattleRoll}/>
+           {gm&&state.combat.lair?.window?
+            <LairTurn key={world.id+':'+state.combat.round} state={state} scene={scene} command={command} pending={pending}/>:
+            <BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify} onShowRoll={showBattleRoll}/>}
           {gm && (
            <>
-            <button className="primary full" onClick={() => void command({type: 'combat.next'})}>Следующий ход<ChevronRight size={16}/></button>
+             {!state.combat.lair?.window&&<button className="primary full" disabled={!!resistance||pending} onClick={() => void command({type: 'combat.next'})}>{state.combat.legendary?.window?'Закрыть окно и передать ход':'Следующий ход'}<ChevronRight size={16}/></button>}
+             {state.combatUndo&&<button className="secondary full" disabled={pending} onClick={()=>void command({type:'combat.undo'})}>Отменить последнее действие</button>}
             <button className="secondary full" onClick={() => void command({type: 'combat.stop'})}>Завершить бой</button>
            </>
           )}
@@ -987,7 +1037,8 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  {toast&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='personal-tokens'&&modal!=='check-request'&&<div className="toast table-ui" role="status"><span>{toast}</span><button className="icon-button" aria-label="Закрыть уведомление" onClick={()=>setToast('')}><X size={15}/></button></div>}
  {animation&&<DiceStage roll={animation.roll} custom={animation.custom} color={color} reduced={reduced} sound={diceAudio} criticalSounds={animation.criticalSounds} onClose={closeAnimation}/>}
  {modal==='map-editor'&&gm&&<MapEditor key={floorKey+floorId} scene={floorId===groundFloor?boardMap:{...boardMap,name:scene.floors!.find(f=>f.id===floorId)!.name}} worldId={world.id} scope={uid} draftKey={'lvt-map-draft-'+uid+'-'+world.id+'-'+scene.id+(floorId===groundFloor?'':'-'+floorId)} command={floorCommand} upload={upload} onClose={()=>setModal(null)} notify={notify} notice={toast}/>}
- {modal&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='check-request'&&<Modal title={modal==='catalog'?'Каталог SRD':modal==='character'?(token?.name??'Персонаж'):({workshop:'Мастерская ведущего',heroes:'Мои герои и предложения',treasury:'Добыча и торговля',summary:'Сводка партии',campaigns:'Кампании',floors:'Этажи и переходы',region:'Карта региона',scene:'Настройки сцены',dice:'Библиотека костей',system:'Игровая система',journal:'Журнал кампании',macros:'Макросы','personal-tokens':'Мои токены',settings:'Настройки стола',invite:'Приглашение в кампанию',search:'Поиск по кампании',help:'Горячие клавиши',delete:'Удаление кампании'}[modal]??'Lucifer Virtual Table')} subtitle={macroEditorToken?.name} onClose={()=>setModal(null)} wide={['workshop','heroes','treasury','dice','system','journal','catalog','region'].includes(modal)}>
+ {modal&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='check-request'&&<Modal title={modal==='catalog'?'Каталог SRD':modal==='character'?(token?.name??'Персонаж'):({workshop:'Мастерская ведущего',heroes:'Мои герои и предложения',treasury:'Добыча и торговля',summary:'Сводка партии',campaigns:'Кампании',floors:'Этажи и переходы',region:'Карта региона',scene:'Настройки сцены',dice:'Библиотека костей',system:'Игровая система',journal:'Журнал кампании',macros:'Макросы','personal-tokens':'Мои токены',settings:'Настройки стола',invite:'Приглашение в кампанию',search:'Поиск по кампании',help:'Горячие клавиши',delete:'Удаление кампании'}[modal]??'Lucifer Virtual Table')} subtitle={macroEditorToken?.name} onClose={()=>setModal(null)} actions={modal==='character'&&token&&<button className="secondary" onClick={showRulings}>{rulingLabel}</button>}
+ wide={['character','workshop','heroes','treasury','dice','system','journal','catalog','region'].includes(modal)}>
  {modal==='heroes'&&<HeroLibrary world={world} command={command} pending={pending}/>}
  {modal==='workshop'&&gm&&<Workshop world={world} floorId={floorId} command={command} pending={pending}/>}
  {modal==='treasury'&&<Treasury world={world} uid={uid} command={command} pending={pending}/>}
@@ -995,7 +1046,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  {modal==='summary'&&<SessionOverview world={world} scene={scene} uid={uid} command={command} pending={pending}
   openNote={openNote} openHero={id=>{setSelected(id);setFollowFloor(true);setModal('character');}}/>}
  {modal==='catalog'&&<Catalog gm={gm} command={command} members={world.members} notify={notify}/>}
- {modal==='character'&&token&&<button className="secondary" onClick={showRulings}>{rulingLabel}</button>}
+
  {modal==='character'&&token&&<Adventurer openRuling={openRuling} rollControl={<Audience world={world} value={visibility} change={setVisibility} label="Видимость броска героя"/>} key={floorKey+token.id} token={token} world={world} pending={pending} command={command} userId={uid}
   onRoll={(formula,label)=>void roll(formula,label)}>
   <CharacterEditor upload={uploadMedia} token={token} world={world} command={command} onClose={()=>setModal(null)} userId={uid}/>

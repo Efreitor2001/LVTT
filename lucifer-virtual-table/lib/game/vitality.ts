@@ -57,8 +57,9 @@ export function removeProne(token: Token) {
 
 export function clearConcentration(scene: Scene, actor: Token) {
   actor.concentration = null;
-  delete actor.spellZone;delete actor.magicDuration;delete actor.mark;
+  delete actor.spellZone;delete actor.magicDuration;delete actor.mark;delete actor.readiedSpell;
   for (const token of scene.tokens) {
+    if(token.timedEffects)token.timedEffects=token.timedEffects.filter(effect=>!effect.concentration||effect.sourceId!==actor.id);
     const removed = token.statusEffects?.filter(effect => effect.sourceId === actor.id && effect.concentration);
     if (!removed?.length) continue;
     token.statusEffects = token.statusEffects?.filter(effect => !removed.includes(effect));

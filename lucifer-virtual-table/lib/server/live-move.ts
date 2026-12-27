@@ -32,7 +32,7 @@ export async function liveMove(worldId:string,userId:string,input:unknown){
   const scene=floorMap(root,move.floorId??groundFloor);
   const receipt=await client.query('SELECT 1 FROM token_move_receipts WHERE world_id=$1 AND gesture_id=$2',[worldId,move.gestureId]);
   if(receipt.rowCount){await client.query('COMMIT');return;}
-  const problem=movementProblem({scene,location:root,token,gm:member.role==='gm',userId,paused:state.paused,combat:state.combat,systemId:state.system.id},move,move.path??[]);
+  const problem=movementProblem({scene,location:root,token,gm:member.role==='gm',userId,paused:state.paused,combat:state.combat,systemId:state.system.id,zoneTriggers:state.combatRules?.zoneTriggers},move,move.path??[]);
   if(problem)throw new GameError(problem.message,problem.status);
   await acquireDrag(client,worldId,move.sceneId,move.id,move.gestureId,member);const now=Date.now();
   const lease=await client.query('INSERT INTO token_drags(world_id,scene_id,token_id,user_id,gesture_id,seq,x,y,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(world_id,scene_id,token_id) DO UPDATE SET user_id=excluded.user_id,gesture_id=excluded.gesture_id,seq=excluded.seq,x=excluded.x,y=excluded.y,updated_at=excluded.updated_at WHERE token_drags.gesture_id<>excluded.gesture_id OR token_drags.seq<excluded.seq RETURNING token_id',[worldId,move.sceneId,move.id,userId,move.gestureId,move.seq,move.x,move.y,now]);

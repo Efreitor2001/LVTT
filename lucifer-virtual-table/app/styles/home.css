@@ -1,14 +1,19 @@
 .home-page { background: #0e1115; min-height: 100dvh; }
-.home-nav, .home-container { width: min(1320px, 87%); margin-inline: auto; }
+.home-nav, .home-container { width: min(1920px, 87%); margin-inline: auto; }
 .home-nav, .home-nav nav, .home-account, .home-actions, .home-section-heading, .home-footer, .home-footer a {
   display: flex;
   align-items: center;
 }
-.home-nav { min-height: 76px; gap: clamp(40px, 6vw, 98px); }
-.home-nav nav { gap: 36px; }
+.home-nav { min-height: 76px; gap: clamp(22px, 2vw, 36px); }
+.home-nav nav { font-size: 16px; margin-left: clamp(0px, 6vw - 50px, 52px); gap: 32px; }
 .home-nav nav a, .home-footer a { color: #d5dae0; font-weight: 600; padding-block: 10px; }
+.home-join, .home-join label { display: flex; align-items: center; }
+.home-join { margin-left: auto; gap: 10px; width: clamp(320px, 25vw, 440px); }
+.home-join label { position: relative; flex: 1; min-width: 0; }
+.home-join label svg { position: absolute; left: 13px; color: var(--action); }
+.home-join input { font-size: 15px; height: 42px; padding: 0 10px 0 40px; background: var(--paper); }
+.home-join button { width: 44px; padding: 0; }
 .home-account {
-  margin-left: auto;
   gap: 9px;
   font-weight: 700;
   min-height: 40px;
@@ -19,10 +24,10 @@
 .home-hero {
   display: grid;
   align-items: center;
-  background: linear-gradient(0deg, #0e1115, transparent 19%), url('/citadel.webp') center top / cover;
-  min-height: max(474px, 40vw);
+  background: linear-gradient(0deg, #0e1115, transparent 19%), url('/citadel.webp') center 25% / cover;
+  min-height: clamp(474px, 40vw, 66dvh);
 }
-.home-hero-content { padding-block: 54px 7vw; }
+.home-hero-content { padding-block: 54px min(7vw, 12dvh); }
 .home-hero h1 {
   word-spacing: .04em;
   font-size: clamp(42px, 4.65vw, 82px);
@@ -33,7 +38,7 @@
 }
 .home-hero p {
   margin-top: 22px;
-  max-width: min(43vw, 500px);
+  max-width: clamp(460px, 35vw, 585px);
   color: #dae0e5;
   font-size: clamp(16px, 1.23vw, 20px);
   line-height: 1.6;
@@ -63,11 +68,17 @@
   .home-hero p { max-width: 40vw; }
   .home-actions a { padding-inline: 16px; font-size: 14px; }
 }
+@media (max-width: 940px) {
+  .home-nav { flex-wrap: wrap; padding-block: 12px; row-gap: 12px; }
+  .home-nav nav { margin-left: auto; }
+  .home-join { order: 1; width: 100%; }
+  .home-account { margin-left: 0; }
+}
 @media (max-width: 850px) {
-  .home-nav { gap: 24px; min-height: 64px; }
-  .home-nav nav { gap: 16px; }
+  .home-nav { column-gap: 24px; }
+  .home-nav nav { gap: 16px; font-size: 14px; }
   .home-hero {
-    background: linear-gradient(0deg, #0e1115, transparent 42%), url('/citadel.webp') 92% top / auto clamp(300px, 57vw, 460px) no-repeat;
+    background: linear-gradient(0deg, #0e1115, transparent 50%), url('/citadel.webp') 92% top / auto clamp(300px, 57vw, 460px) no-repeat;
     align-items: end;
   }
   .home-hero { background-size: 100% clamp(300px, 57vw, 460px), auto clamp(300px, 57vw, 460px); background-position: center top, 92% top; background-repeat: no-repeat; }
@@ -81,10 +92,9 @@
   .home-section-heading time { font-size: 12px; }
 }
 @media (max-width: 550px) {
-  .home-nav { gap: 15px; }
-  .home-nav nav { margin-left: auto; }
+  .home-nav { column-gap: 15px; }
   .home-nav nav a:first-child, .home-account svg { display: none; }
-  .home-account { margin-left: 0; padding-inline: 11px; }
+  .home-account { padding-inline: 11px; }
   .home-actions a { padding: 10px; min-height: 48px; gap: 6px; flex: auto; }
   .home-hero { background-position: center top, 96% top; }
   .home-footer { font-size: 12px; }
@@ -96,4 +106,6 @@
 @media (max-width: 365px) {
   .home-nav nav { display: none; }
   .home-actions a { width: 100%; }
+  .home-join input { font-size: 13px; padding-left: 10px; }
+  .home-join label svg { display: none; }
 }

@@ -69,7 +69,7 @@
 .class-actions p { margin:0; font-size:13px; line-height:1.5; }
 .class-actions small { display:block; color:var(--ink-muted); font-size:12px; }
 .class-actions small:empty, .feature-options:empty { display:none; }
-.feature-head, .feature-options { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.feature-head, .feature-options { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .feature-head { justify-content:space-between; }
 .feature-head b, .feature-last { color:var(--action); }
 .feature-last { padding:8px 10px; background:var(--action-tint); border-radius:7px; }
@@ -145,4 +145,24 @@
   .journal-list { max-height: 155px; overflow-y: auto; }
   .handout-stage { padding: 8px; }
   .pack-row { flex-wrap: wrap; }
+}
+
+.character-book { display: grid; grid-template-columns: 172px minmax(0,1fr); gap: 24px; align-items: start; }
+.character-book .session-tabs {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.character-book .session-tabs button { justify-content: start; padding: 11px 14px; min-height: 42px; }
+.character-book .session-tabs button[aria-pressed=true] { background: var(--action-tint); border-color: var(--action-outline); }
+.character-page { min-width: 0; }
+@media (max-width: 780px) {
+  .character-book { grid-template-columns: minmax(0,1fr); gap: 18px; }
+  .character-book .session-tabs { position: static; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  .character-book .session-tabs button { font-size: 12px; padding: 7px; gap: 6px; }
 }

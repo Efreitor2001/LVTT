@@ -19,13 +19,14 @@ export function Tactics({world,actor,command}:{world:World;actor:Token;command:(
  {t?.hidden?.[id]!==undefined&&<small>В засаде · Скрытность {t.hidden[id]}</small>}
  {!!t?.cover?.[id]&&<small>Укрытие +{t.cover[id]} к КД и спасброскам Ловкости</small>}
  {ready&&<div className="vitality-card"><strong>{ready}</strong>
-  <button type="button" className="secondary" disabled={busy||f.reactions?.[id]} onClick={()=>void send({kind:'trigger'})}>Условие выполнено · потратить реакцию</button>
+  {t?.readyWeapon?.[id]?<small>Выберите цель атаки оружием и исполните подготовленную атаку.</small>:
+   <button type="button" className="secondary" disabled={busy||f.reactions?.[id]} onClick={()=>void send({kind:'trigger'})}>Условие выполнено · потратить реакцию</button>}
  </div>}
  <details className="class-tools"><summary>Тактика и укрытия</summary>
   <form className="class-actions" onSubmit={e=>{
    e.preventDefault();
    const data=new FormData(e.currentTarget);
-   void send({target:data.get('target'),text:data.get('text'),bonus:data.has('bonus')});
+   void send({target:data.get('target'),text:data.get('text'),bonus:data.has('bonus'),weapon:data.has('weapon')});
   }}>
    {gm&&<label>Укрытие<select aria-label="Укрытие цели" value={t?.cover?.[id]??0} disabled={busy}
     onChange={e=>void send({kind:'cover',value:Number(e.target.value)})}>
@@ -36,7 +37,8 @@ export function Tactics({world,actor,command}:{world:World;actor:Token;command:(
    </select></label>
    {['help','search','grapple','trip','push'].includes(kind)&&<label>Цель манёвра<select required name="target">{targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
    {kind==='ready'&&<><label>Условие и действие<textarea name="text" maxLength={200} required placeholder="Если враг войдёт, захлопну дверь"/></label>
-    <small>До начала следующего хода. Мастер разрешает последствия вручную.</small></>}
+    {!actor.monsterId&&<label className="check-label"><input type="checkbox" name="weapon"/>Подготовить атаку оружием</label>}
+    <small>До начала следующего хода.</small></>}
    {kind==='help'&&<small>Выберите противника рядом с собой. Ближайшая атака союзника против него получит преимущество.</small>}
    {kind==='hide'&&<small>Мастер определяет, можно ли спрятаться. Стол сравнит Скрытность с пассивной Внимательностью. Маскировкой фишки управляет мастер.</small>}
    {canBonus&&<label className="check-label"><input name="bonus" type="checkbox" defaultChecked/>Хитрое действие</label>}

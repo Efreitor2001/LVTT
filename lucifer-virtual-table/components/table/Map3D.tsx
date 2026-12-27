@@ -6,6 +6,12 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {builtinScenery,usesBuiltinScenery} from './builtin-scenery3d';
 import {attachCharacter} from './character3d';
 import {createFinisher} from './finisher3d';
+import {makeHealthBar,updateHealthBar} from './token-health3d';
+import type {PresentedHealth} from './token-health';
+import {createBattleFx3D} from './battle-fx3d';
+import {buildZones,prepareCue,resultLabel,tokenStatusCues,visibleFxTokens,zoneProfile} from './battle-fx-scene';
+import {fxPalette,fxWindow,impactTime,paintCue,paintStatus,paintZone,reducedFxWindow} from './battle-fx-art';
+import {effectVisual} from '../../lib/game/combat-visuals';
 import {finishers,finisherSeconds} from './finisher-art';
 import {modelHeightForToken} from '../../lib/game/models';
 import {Focus,LoaderCircle,RotateCcw,RotateCw,Layers3,Layers2} from 'lucide-react';
@@ -24,7 +30,7 @@ import {movementProblem} from '../../lib/game/movement';
 import {startTokenDrag,updateTokenDrag,type TokenDrag} from '../../lib/game/token-drag';
 import {SCALE,xyz,fogTexture,fogMaterial,makeObject,makeFloor,makeToken,makeLabel,makeAreaOverlay} from './scene3d';
 type Point={x:number;y:number};
-type Props={timeOfDay:TimeOfDay;heldForDice?:string;mode:'iso'|'3d';scene:Scene;location:Scene;onFloor:(id:string)=>void;floorArtwork:React.RefObject<SVGSVGElement|null>;otherArtwork:React.RefObject<HTMLDivElement|null>;gm:boolean;userId:string;paused:boolean;selected:string|null;onSelect:(id:string|null)=>void;onSheet:(id:string)=>void;command:(c:Command)=>Promise<boolean>;placeToken:(g:TokenDrag)=>Promise<void>;placement:TokenDrag|null;liveTokens:Record<string,LiveToken>;onDrag?:(update:DragUpdate)=>void;revokedDrag?:{id:string;gestureId:string}|null;combat?:WorldState['combat'];systemId?:string;onError?:(message:string)=>void;tool:string;ping:(point:Point)=>void;aiming?:boolean;area?:AreaTemplate|null;onHover?:(point:Point|null)=>void;onTarget?:(point:Point&{id?:string})=>void};
+type Props={timeOfDay:TimeOfDay;heldForDice?:string;healthPresentation:ReadonlyMap<string,PresentedHealth>;mode:'iso'|'3d';scene:Scene;location:Scene;onFloor:(id:string)=>void;floorArtwork:React.RefObject<SVGSVGElement|null>;otherArtwork:React.RefObject<HTMLDivElement|null>;gm:boolean;userId:string;paused:boolean;selected:string|null;onSelect:(id:string|null)=>void;onSheet:(id:string)=>void;command:(c:Command)=>Promise<boolean>;placeToken:(g:TokenDrag)=>Promise<void>;placement:TokenDrag|null;liveTokens:Record<string,LiveToken>;onDrag?:(update:DragUpdate)=>void;revokedDrag?:{id:string;gestureId:string}|null;combat?:WorldState['combat'];systemId?:string;onError?:(message:string)=>void;tool:string;ping:(point:Point)=>void;aiming?:boolean;area?:AreaTemplate|null;onHover?:(point:Point|null)=>void;onTarget?:(point:Point&{id?:string})=>void};
 function surfaceGeometry(location:Scene,map:Scene,id:string,width:number,height:number) {
  const holes=floorOpenings(location,id).filter(h=>h.x-h.radius>0&&h.y-h.radius>0&&h.x+h.radius<width&&h.y+h.radius<height);
  const surfaces=floorSurfaces(map);
@@ -55,7 +61,8 @@ function modelKey(t:Token){
  return JSON.stringify([t.name,t.portrait,t.portraitAsset,t.color,t.modelId,t.modelAsset,t.modelHeight,t.creatureSize,t.classId,t.monsterId,t.faction,t.hidden]);
 }
 function pawnState(t:Token){
- return [t.id,modelKey(t),t.floorId,t.x,t.y,t.altitude,t.vision,t.ownerId,t.hp,t.conditions,t.deathSaves?.status];
+ return [t.id,modelKey(t),t.floorId,t.x,t.y,t.altitude,t.vision,t.ownerId,t.hp,t.maxHp,t.wildShape,t.conditions,t.deathSaves?.status,
+  t.timedEffects,t.statusEffects,t.concentration,t.shieldUntilTurn,t.rage,t.inspirationDie,t.exhaustion];
 }
 function visibilityKey(scene:Scene,gm:boolean){
  if(gm)return '';
@@ -71,11 +78,11 @@ export default function Map3D(props:Props){
  const reset=useRef<()=>void>(()=>{}),drag=useRef<TokenDrag|null>(null);
  const [modelsReady,setModelsReady]=useState(false);
  const refresh=useRef<(()=>void)|null>(null);
- const geometryKey=JSON.stringify([props.scene.mapData,props.scene.map,props.scene.walls,props.scene.grid,props.scene.gridSize,props.scene.distance,props.scene.unit,props.scene.mapFit,props.scene.surfaceOnly,props.scene.viewFloorId,stacked&&props.location.floors?.map(floor=>[floor.id,floor.mapRevision,floor.elevation,floor.offsetX,floor.offsetY,floor.surfaceOnly]),props.location.floorLinks,props.location.floorZones,stacked&&props.location.mapRevision]);
+ const geometryKey=JSON.stringify([props.scene.mapData,props.scene.map,props.scene.walls,props.scene.grid,props.scene.gridSize,props.scene.distance,props.scene.unit,props.scene.mapFit,props.scene.surfaceOnly,props.scene.viewFloorId,stacked&&props.location.floors?.map(floor=>[floor.id,floor.mapRevision,floor.elevation,floor.offsetX,floor.offsetY,floor.surfaceOnly]),props.location.floorLinks,stacked&&props.location.mapRevision]);
  // Network snapshots and parent UI updates often produce new objects for the
  // same view. Only the fields that can change the rendered board wake WebGL.
- const frameKey=JSON.stringify([props.timeOfDay,props.scene.lighting,props.scene.tokens.map(pawnState),props.selected,props.systemId,props.area,
-  props.placement?.current,props.placement?.id,props.liveTokens,props.revokedDrag,props.combat?.effects,props.heldForDice,
+ const frameKey=JSON.stringify([props.timeOfDay,props.scene.lighting,props.scene.tokens.map(pawnState),props.scene.privateStats?.hp,props.selected,props.systemId,props.area,
+  props.placement?.current,props.placement?.id,props.liveTokens,props.revokedDrag,props.combat?.effects,props.heldForDice,props.location.floorZones,[...props.healthPresentation],
   visibilityKey(props.scene,props.gm),stacked&&props.location.tokens.map(pawnState),
   stacked&&!props.gm&&[props.location,...props.location.floors??[]].map(f=>[f.fog,f.rememberFog,f.visionMode,f.drawings,f.explored])]);
  useLayoutEffect(()=>{refresh.current?.();},[frameKey]);
@@ -212,17 +219,28 @@ export default function Map3D(props:Props){
    a.y+=.08;b.y+=.08;
    world.add(new T.Line(new T.BufferGeometry().setFromPoints([a,b]),new T.LineBasicMaterial({color:'#ddc185'})));
   }
-  for(const zone of location.floorZones??[]){
+  const zoneLayer=new T.Group();world.add(zoneLayer);
+  let zoneKey='',zones:ReturnType<typeof buildZones>=[];
+  function syncZones(at:Scene){
+   const key=JSON.stringify(at.floorZones??[]);
+   if(zoneKey===key)return;
+   zoneKey=key;zones=buildZones(at,activeId);
+   for(const mesh of zoneLayer.children.slice()){
+    zoneLayer.remove(mesh);
+    if(mesh instanceof T.Mesh){mesh.geometry.dispose();(mesh.material as T.Material).dispose();}
+   }
+   for(const zone of at.floorZones??[]){
    if(!zone.active)continue;
-   const bottom=floorFrame(location,zone.floorId).z,top=bottom+zone.height;
+   const bottom=floorFrame(at,zone.floorId).z+(zone.altitude??0),top=bottom+zone.height;
+   const color=fxPalette[zoneProfile(zone).tone].shade;
    for(const id of shown){
-    const z=floorFrame(location,id).z;
-    const ceiling=Math.min(top,...floorIds.map(other=>floorFrame(location,other).z).filter(height=>height>z));
+    const z=floorFrame(at,id).z;
+    const ceiling=Math.min(top,...floorIds.map(other=>floorFrame(at,other).z).filter(height=>height>z));
     const from=Math.max(0,bottom-z),to=ceiling-z;
     if(from>=to)continue;
     const altitudes=to-from>.1?[from,from+(to-from)/2,to-.025]:[from];
     for(const altitude of altitudes){
-     const strips=zoneSlice(location,zone,id,altitude);
+     const strips=zoneSlice(at,zone,id,altitude);
      if(!strips.length)continue;
      const positions:number[]=[];
      for(const strip of strips){
@@ -231,12 +249,14 @@ export default function Map3D(props:Props){
       positions.push(a.x,y,a.z,b.x,y,a.z,b.x,y,b.z,a.x,y,a.z,b.x,y,b.z,a.x,y,b.z);
      }
      const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3));
-     const material=new T.MeshBasicMaterial({color:'#a4cd79',transparent:true,opacity:altitude===from ? .28 : .10,depthWrite:false,side:T.DoubleSide});
-     world.add(new T.Mesh(geometry,material));
+     const material=new T.MeshBasicMaterial({color,transparent:true,opacity:altitude===from ? .28 : .085,depthWrite:false,side:T.DoubleSide});
+     zoneLayer.add(new T.Mesh(geometry,material));
     }
    }
   }
+  }
   const animators=new Map<T.Group,NonNullable<Awaited<ReturnType<typeof attachCharacter>>>>();
+  const health=new WeakMap<T.Group,{bar:T.Sprite;name:T.Sprite}>();
   const loading=new Set<T.Group>();
   builtinScenery(scene,fog).then(g=>{
    if(!disposed){world.add(g);invalidate();}
@@ -258,14 +278,23 @@ export default function Map3D(props:Props){
     }
    });
   }
-  function syncPawns(map:Scene,groups:Map<string,T.Group>,parent:T.Object3D,mask:typeof fog){
+  function syncPawns(map:Scene,groups:Map<string,T.Group>,parent:T.Object3D,mask:typeof fog,systemId?:string){
    const ids=new Set(map.tokens.map(t=>t.id));
    for(const [id,group] of groups)if(!ids.has(id)){removePawn(group);groups.delete(id);}
    for(const token of map.tokens){
     const key=modelKey(token),old=groups.get(token.id);
-    if(old?.userData.key===key)continue;
+    const visibleHealth=gm||token.ownerId===userId||token.faction!=='hostile'||!map.privateStats?.hp;
+    const shown=latest.current.healthPresentation.get(token.id);
+    if(old?.userData.key===key){
+     updateHealthBar(health.get(old)!.bar,token,visibleHealth,systemId==='d20',shown);
+     continue;
+    }
     if(old)removePawn(old);
     const group=makeToken(token,invalidate,gm);
+    const bar=makeHealthBar(),name=group.children.find(child=>child instanceof T.Sprite) as T.Sprite;
+    health.set(group,{bar,name});
+    group.add(bar);
+    updateHealthBar(bar,token,visibleHealth,systemId==='d20',shown);
     group.userData.key=key;
     group.userData.custom=!!token.modelAsset;
     if(old)group.rotation.y=old.rotation.y;
@@ -361,9 +390,13 @@ export default function Map3D(props:Props){
   renderer.domElement.addEventListener('pointerdown',down,true);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',cancel);renderer.domElement.addEventListener('lostpointercapture',cancel);renderer.domElement.addEventListener('dblclick',dbl);renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
   const resize=()=>{const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;renderer.setSize(w,h);if(camera instanceof T.PerspectiveCamera)camera.aspect=w/h;else{camera.left=-16*scale*w/h;camera.right=16*scale*w/h;camera.top=16*scale;camera.bottom=-16*scale;}camera.updateProjectionMatrix();invalidate();};const observer=new ResizeObserver(resize);observer.observe(container);resize();
   const pressed=new Set<string>(),velocity=new T.Vector3();const typing=()=>!!document.querySelector('dialog[open]')||!!(document.activeElement as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]');const keydown=(e:KeyboardEvent)=>{if(e.key==='Escape')finish();if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(e.code)&&!typing()&&!e.ctrlKey&&!e.metaKey&&!e.altKey){pressed.add(e.code);invalidate();if(e.code.startsWith('Key'))e.preventDefault();}};const keyup=(e:KeyboardEvent)=>pressed.delete(e.code),blur=()=>{finish();pressed.clear();velocity.set(0,0,0);};window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',blur);
-  const renderedEffects=new Set<string>(),effects:T.Group[]=[];
+  const renderedEffects=new Set<string>(),cues=new Map<string,ReturnType<typeof prepareCue>>();
+  const fx=createBattleFx3D();world.add(fx.mesh);
+  const labels=new Map<string,T.Sprite>();
+  let ambientTimer=0,fxTokens:Token[]=[],statuses:ReturnType<typeof tokenStatusCues>=[];
   const strikes=new Map<string, ReturnType<typeof createFinisher>>();
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener('change',invalidate);
   let preview:T.Group|null=null,previewKey='',previousArea:Props['area'];
   function disposeEffect(group:T.Group){
    world.remove(group);
@@ -371,12 +404,15 @@ export default function Map3D(props:Props){
   }
   let upperTokens:{token:Token;mesh:T.Group;to:T.Vector3}[]=[];
   function syncView(p:Props){
-   syncPawns(p.scene,meshes,world,fog);
+   syncZones(p.location);
+   syncPawns(p.scene,meshes,world,fog,p.systemId);
    syncFog(p.scene,fog);
+   fxTokens=visibleFxTokens(p.scene.tokens,activeId,p.gm).filter(token=>p.liveTokens[token.id]?.visible!==false);
+   statuses=tokenStatusCues(fxTokens,p.scene);
    upperTokens=[];
    for(const [id,entry] of otherFloors){
     const map=floorMap(p.location,id);
-    syncPawns(map,entry.tokens,entry.group,entry.mask);
+    syncPawns(map,entry.tokens,entry.group,entry.mask,p.systemId);
     syncFog(map,entry.mask);
     const scale=floorFrame(p.location,id).scale;
     for(const token of map.tokens){
@@ -403,7 +439,7 @@ export default function Map3D(props:Props){
    for(const effect of recent){
     const waiting=p.heldForDice===effect.id;
     const age=Math.max(0,time-effect.createdAt);
-    if((!waiting&&age>=2600)||['death-save','first-aid'].includes(effect.kind))continue;
+    if(!waiting&&age>=fxWindow)continue;
     const kills=effect.results.filter(r=>{
      if(!r.finisher)return false;
      const token=p.scene.tokens.find(t=>t.id===r.id);
@@ -431,17 +467,11 @@ export default function Map3D(props:Props){
     if(waiting||renderedEffects.has(effect.id))continue;
     renderedEffects.add(effect.id);
     const actor=meshes.get(effect.actorId),dx=effect.to.x-effect.from.x,dy=effect.to.y-effect.from.y;
-    if(actor&&Math.hypot(dx,dy)>.01)actor.rotation.y=Math.atan2(dx,dy);
-    if(actor)animators.get(actor)?.attack(!reduced.matches?kills[0]?.finisher:undefined,age);
-    if(kills.length&&!effect.area&&!reduced.matches)continue;
-    const g=new T.Group();g.userData.createdAt=effect.createdAt;g.userData.from=xyz(effect.from.x,effect.from.y,.5);g.userData.to=xyz(effect.to.x,effect.to.y,.4);
-    const beam=new T.Mesh(new T.SphereGeometry(.14,12,8),new T.MeshBasicMaterial({color:effect.color}));g.add(beam);
-    if(effect.area)g.add(makeAreaOverlay(effect.area,effect.color));
-    else{
-     const ring=new T.Mesh(new T.TorusGeometry(1,.025,6,48),new T.MeshBasicMaterial({color:effect.color,transparent:true}));
-     ring.rotation.x=-Math.PI/2;ring.visible=false;g.add(ring);g.userData.radius=Math.max(.6,effect.radius/SCALE*p.scene.gridSize/p.scene.distance);
+    const style=effectVisual(effect).style;
+    if(actor&&!reduced.matches&&(['slash','claw','hammer','arrow','bolt','missiles','lance','fireball','fan','chain'].includes(style)||kills.length)){
+     if(Math.hypot(dx,dy)>.01)actor.rotation.y=Math.atan2(dx,dy);
+     animators.get(actor)?.attack(kills[0]?.finisher,age);
     }
-    world.add(g);effects.push(g);
    }
    for(const [key,strike] of strikes)if(!active.has(key)){strike.dispose();strikes.delete(key);}
    function animate(token:Token,mesh:T.Group,to:T.Vector3,local=false){
@@ -456,10 +486,13 @@ export default function Map3D(props:Props){
      invalidate();
     }else mesh.position.copy(to);
     mesh.position.y=to.y;
-    const pending=held.has(token.id);
+    const shown=p.healthPresentation.get(token.id);
+    const pending=held.has(token.id)||!!shown&&shown.hp>0;
     const prone=!pending&&(p.systemId==='d20'?isProne(token):token.hp<=0);
     const dead=!pending&&p.systemId==='d20'&&deathSaves(token)?.status==='dead';
     if(animators.get(mesh)?.update(delta,moving,prone,dead))invalidate();
+    const label=health.get(mesh);
+    if(label)label.bar.position.y=label.name.position.y-.34;
    }
    for(const {token,mesh,to} of upperTokens)animate(token,mesh,to);
    for(const token of p.scene.tokens){
@@ -479,16 +512,46 @@ export default function Map3D(props:Props){
     previousArea=p.area;const key=p.area?JSON.stringify(p.area):'';
     if(key!==previewKey){if(preview)disposeEffect(preview);preview=p.area?makeAreaOverlay(p.area,'#79efef'):null;if(preview)world.add(preview);previewKey=key;}
    }
-   for(let i=effects.length-1;i>=0;i--){
-    const g=effects[i],t=(Date.now()-g.userData.createdAt)/2600;
-    if(t>=1){disposeEffect(g);effects.splice(i,1);continue;}
-    g.children[0].position.lerpVectors(g.userData.from,g.userData.to,Math.min(1,t*4));
-    if(t>.22&&g.userData.radius){
-     const ring=g.children[1] as T.Mesh;ring.visible=true;ring.position.copy(g.userData.to);
-     ring.scale.setScalar((.3+t)*g.userData.radius);(ring.material as T.MeshBasicMaterial).opacity=1-t;
+   const quiet=reduced.matches,ageLimit=quiet?reducedFxWindow:fxWindow;
+   const playing=recent.filter(effect=>effect.id!==p.heldForDice&&time-effect.createdAt<ageLimit).slice(-6);
+   const cueIds=new Set(playing.map(effect=>effect.id)),labelIds=new Set<string>();
+   for(const id of cues.keys())if(!cueIds.has(id))cues.delete(id);
+   controls.update();
+   fx.begin(camera);
+   for(const zone of zones)paintZone(fx.brush,zone,now/1000,quiet);
+   for(const status of statuses)paintStatus(fx.brush,status,now/1000,quiet);
+   for(const effect of playing){
+    let cue=cues.get(effect.id);
+    if(!cue){cue=prepareCue(effect,fxTokens,p.scene);cues.set(effect.id,cue);}
+    const age=Math.max(0,time-effect.createdAt);
+    paintCue(fx.brush,cue,age,quiet);
+    const progress=(age-(quiet?50:impactTime(cue.profile.style)))/(quiet?875:1450);
+    if(progress<0||progress>1)continue;
+    for(const result of effect.results.slice(0,12)){
+     const description=resultLabel(result,effect.kind),token=meshes.get(result.id);
+     if(!description||!token?.visible)continue;
+     const key=effect.id+':'+result.id;
+     labelIds.add(key);
+     let label=labels.get(key);
+     if(!label){
+      label=makeLabel(description.text,description.color);
+      label.material.toneMapped=false;label.renderOrder=6;label.scale.multiplyScalar(result.critical?.9:.77);
+      labels.set(key,label);world.add(label);
+     }
+     label.material.opacity=Math.min(1,progress*12,(1-progress)*3.2);
+     label.position.copy(token.position);
+     label.position.y+=(health.get(token)?.name.position.y??.8)+.59+(quiet?0:progress*.52);
     }
    }
-   if(effects.length)invalidate();
+   for(const [id,label] of labels)if(!labelIds.has(id)){
+    label.removeFromParent();label.material.map?.dispose();label.material.dispose();labels.delete(id);
+   }
+   fx.finish();
+   const styles=playing.map(effect=>cues.get(effect.id)?.profile.style).join(' ');
+   if(renderer.domElement.dataset.fxStyles!==styles)renderer.domElement.dataset.fxStyles=styles;
+   if(renderer.domElement.dataset.motion!==(quiet?'reduced':'full'))renderer.domElement.dataset.motion=quiet?'reduced':'full';
+   if(playing.length)invalidate();
+   else if(!quiet&&(zones.length||statuses.length)&&!ambientTimer)ambientTimer=window.setTimeout(()=>{ambientTimer=0;invalidate();},41);
    if(typing())pressed.clear();
    if(pressed.size||velocity.lengthSq()>1e-6){
     const forward=camera.getWorldDirection(new T.Vector3());
@@ -505,14 +568,14 @@ export default function Map3D(props:Props){
     if(velocity.lengthSq()>1e-6)invalidate();
     else velocity.set(0,0,0);
    }
-   controls.update();
    renderer.render(world,camera);
   }
   invalidate();setStatus('ready');
   return()=>{disposed=true;refresh.current=null;cancelAnimationFrame(frame);
    renderer.domElement.removeEventListener('webglcontextlost',pauseContext);
    renderer.domElement.removeEventListener('webglcontextrestored',resumeContext);
-   document.removeEventListener('visibilitychange',visibilityChanged);controls.removeEventListener('change',invalidate);observer.disconnect();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',blur);if(drag.current)finish();for(const animator of animators.values())animator?.dispose();controls.dispose();renderer.domElement.removeEventListener('pointerleave',leave);if(preview)disposeEffect(preview);for(const effect of effects)disposeEffect(effect);for(const strike of strikes.values())strike.dispose();renderer.domElement.removeEventListener('pointerdown',down,true);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',cancel);renderer.domElement.removeEventListener('lostpointercapture',cancel);renderer.domElement.removeEventListener('dblclick',dbl);world.traverse(n=>{n.userData.disposed=true;if(n instanceof T.Mesh||n instanceof T.Sprite||n instanceof T.Line){if(n instanceof T.Mesh||n instanceof T.Line)n.geometry.dispose();for(const m of Array.isArray(n.material)?n.material:[n.material]){for(const value of Object.values(m))if(value instanceof T.Texture)value.dispose();m.dispose();}}});fog.texture.dispose();for(const floor of otherFloors.values())floor.mask.texture.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
+   window.clearTimeout(ambientTimer);reduced.removeEventListener('change',invalidate);fx.dispose();
+   document.removeEventListener('visibilitychange',visibilityChanged);controls.removeEventListener('change',invalidate);observer.disconnect();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',blur);if(drag.current)finish();for(const animator of animators.values())animator?.dispose();controls.dispose();renderer.domElement.removeEventListener('pointerleave',leave);if(preview)disposeEffect(preview);for(const strike of strikes.values())strike.dispose();renderer.domElement.removeEventListener('pointerdown',down,true);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',cancel);renderer.domElement.removeEventListener('lostpointercapture',cancel);renderer.domElement.removeEventListener('dblclick',dbl);world.traverse(n=>{n.userData.disposed=true;if(n instanceof T.Mesh||n instanceof T.Sprite||n instanceof T.Line){if(n instanceof T.Mesh||n instanceof T.Line)n.geometry.dispose();for(const m of Array.isArray(n.material)?n.material:[n.material]){for(const value of Object.values(m))if(value instanceof T.Texture)value.dispose();m.dispose();}}});fog.texture.dispose();for(const floor of otherFloors.values())floor.mask.texture.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
  },[props.mode,props.scene.id,geometryKey,props.gm,props.userId,stacked,cut]);
  return <div className="map3d" data-layers={layers} data-status={status} data-models-ready={modelsReady}><div className="map3d-canvas" ref={host}/>{status==='ready'&&!modelsReady&&<span className="map3d-model-loading">Загружаем фигуры…</span>}{status==='loading'&&<div className="map3d-loading"><LoaderCircle size={22}/>Поднимаем мир…</div>}{status==='error'&&<div className="map3d-error">Браузер не смог включить WebGL. Используйте режим 2D.</div>}<button className="map3d-reset" aria-label="Вернуть камеру 3D" onClick={()=>reset.current()}><Focus size={17}/></button><div className="map3d-angles" role="group" aria-label="Ракурс карты">
   <button className="icon-button" type="button" aria-label="Повернуть карту против часовой стрелки" onClick={()=>rotate.current(Math.PI/2)}><RotateCcw size={16}/></button>

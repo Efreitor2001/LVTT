@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Map as MapIcon,BookOpen,Bookmark,Download,Upload,Eye,LockKeyhole,Plus,ScrollText,Trash2,Undo2,Users,X} from 'lucide-react';
+import {Map as MapIcon,BookOpen,Bookmark,Download,Upload,Eye,LockKeyhole,Plus,ScrollText,Trash2,Users,X} from 'lucide-react';
 import type {Command,Journal,Scene,World} from '../../lib/game/types';
 import {availableHero} from '../../lib/game/session';
 import {assetUploads} from '../../lib/game/assets';
@@ -219,7 +219,6 @@ export function EncounterPanel({world,scene,command,pending}:Actions&{world:Worl
  const available=scene.tokens.filter(t=>!t.ownerId&&!t.reserve&&t.faction!=='party'&&deathSaves(t)?.status!=='dead');
  const active=world.state.combat.active;
  return <div className="encounter-panel">
-  {world.state.combatUndo&&<button className="secondary full" disabled={pending} onClick={()=>void command({type:'combat.undo'})}><Undo2 size={15}/>Отменить последнее действие</button>}
   {groups.map(group=><div className="reserve-row" key={group}>
    <strong>{group}</strong><small>{scene.tokens.filter(t=>t.reserve===group).map(t=>t.name).join(', ')}</small>
    <div className="session-row">

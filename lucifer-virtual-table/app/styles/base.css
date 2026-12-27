@@ -58,7 +58,7 @@ input, textarea, select {
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 input[type=color] { padding: 5px; width: 65px; height: 39px; }
 input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
-input::placeholder, textarea::placeholder { color: #969eac; }
+input::placeholder, textarea::placeholder { color: #a2aab8; }
 textarea { resize: vertical; line-height: 1.65; }
 a { color: inherit; text-decoration: none; }
 svg { flex-shrink: 0; }

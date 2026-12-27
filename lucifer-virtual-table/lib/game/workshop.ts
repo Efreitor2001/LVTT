@@ -8,8 +8,9 @@ import {attributeModifier} from './tokens';
 import {abilityFormula} from './equipment';
 import {fitSceneTokens} from './scene-map';
 import {floorMap,groundFloor} from './floors';
-import type {Token,WorldState,Command} from './types';
-import {recordSchema} from './validation';
+import type {Scene,Token,WorldState,Command} from './types';
+import {alarmSchema,customPowerSchema,recordSchema} from './validation';
+import {releaseEncounter} from './session';
 
 export const labels={npc:'Переговоры',trap:'Ловушка',lock:'Замок',cache:'Тайник',clue:'Улика',monster:'Монстр',item:'Предмет',ability:'Способность',
  spell:'Заклинание',legendary:'Легендарное действие',lair:'Действие логова',table:'Случайные события'};
@@ -30,11 +31,36 @@ export function encounterEstimate(heroes:Token[],foes:Token[]){
   difficulty:['Ниже лёгкой','Лёгкая','Средняя','Тяжёлая','Смертельная'][limits.filter(n=>n<=adjusted).length]};
 }
 
+function advanceAlarm(state:WorldState,scene:Scene,delta:number,record:(entry:string)=>void){
+ const alarm=scene.alarm;
+ if(state.system.id!=='d20'||!alarm||!delta)return;
+ const previous=alarm.value;
+ alarm.value=Math.min(alarm.max,Math.max(0,previous+delta));
+ if(alarm.value===previous)return;
+ record(`${alarm.name} · ${alarm.value} / ${alarm.max}`);
+ if(previous<alarm.max&&alarm.value===alarm.max&&alarm.reserve&&scene.tokens.some(t=>t.reserve===alarm.reserve)){
+  releaseEncounter(state,scene,{type:'encounter.release',name:alarm.reserve,start:alarm.startCombat});
+  record(`${alarm.name} · прибыло подкрепление «${alarm.reserve}»`);
+ }
+}
+
 export function workshop(s:WorldState,c:Command){
  const scene=s.scenes.find(v=>v.id===s.activeScene)!;
  const tools=s.workshop??={cards:[],minutes:0,watch:'',log:[]};
  const record=(event:string)=>{tools.log=[event.slice(0,500),...tools.log].slice(0,40);};
  const target=scene.tokens.find(t=>t.id===c.target);
+ if(c.kind==='alarm.save'||c.kind==='alarm.step'||c.kind==='alarm.remove'){
+  if(s.system.id!=='d20')throw new GameError('Тревога доступна в кампании D&D 5e');
+  if(c.kind==='alarm.remove'){delete scene.alarm;return;}
+  if(c.kind==='alarm.step'){
+   if(!scene.alarm)throw new GameError('Задайте шкалу тревоги');
+   advanceAlarm(s,scene,z.number().int().min(-12).max(12).parse(c.delta),record);return;
+  }
+  const alarm=alarmSchema.parse(c.alarm);
+  if(alarm.reserve&&alarm.reserve!==scene.alarm?.reserve&&!scene.tokens.some(t=>t.reserve===alarm.reserve))throw new GameError('Выберите отряд из резерва сцены');
+  alarm.value=Math.min(alarm.max,scene.alarm?.value??0);
+  scene.alarm=alarm;return;
+ }
  if(c.kind==='visibility'){
   scene.privateStats=z.object({hp:z.boolean(),armor:z.boolean(),abilities:z.boolean()}).parse(c.stats);
   scene.darkness=c.darkness===true;scene.night=s.timeOfDay==='night';
@@ -57,7 +83,9 @@ export function workshop(s:WorldState,c:Command){
    if(t.hoursSinceLongRest!==undefined)t.hoursSinceLongRest=Math.min(24,t.hoursSinceLongRest+minutes/60);
    delete t.shortRest;
   }
-  record('Прошло '+minutes+' мин.'+(tools.watch?' · дозор '+tools.watch:''));return;
+  record('Прошло '+minutes+' мин.'+(tools.watch?' · дозор '+tools.watch:''));
+  if(c.advanceAlarm===true)advanceAlarm(s,scene,1,record);
+  return;
  }
  if(c.kind==='travel'){
   if(!target)throw new GameError('Выберите героя');
@@ -74,12 +102,54 @@ export function workshop(s:WorldState,c:Command){
  if(c.kind==='save'){
   const card=recordSchema.parse(c.card);
   if(card.type==='table'&&!card.body.trim())throw new GameError('Каждое событие запишите отдельной строкой');
-  if(card.type==='monster'&&card.formula)rollDice(card.formula);
+  if(['monster','lair'].includes(card.type)&&card.formula)rollDice(card.formula,[],[],()=>1);
+  if(card.power){
+   if(card.type!=='ability'&&card.type!=='spell')throw new GameError('Боевое действие можно создать из способности или заклинания');
+   if(card.power.shape&&!card.power.size)throw new GameError('Укажите размер области');
+   if(card.power.kind==='save'&&!card.power.ability)throw new GameError('Укажите характеристику спасброска');
+   if(card.power.formula)rollDice(card.power.formula,[],[],()=>1);
+   card.power.spellLevel=card.type==='spell'?card.power.spellLevel??0:undefined;
+  }
   tools.cards=[card,...tools.cards.filter(v=>v.id!==card.id)];return;
  }
  const card=tools.cards.find(v=>v.id===c.id);
  if(!card)throw new GameError('Запись удалена',409);
- if(c.kind==='remove'){tools.cards=tools.cards.filter(v=>v!==card);return;}
+ if(c.kind==='remove'){
+  tools.cards=tools.cards.filter(v=>v!==card);
+  for(const map of s.scenes)if(map.lair){
+   map.lair.cards=map.lair.cards.filter(id=>id!==card.id);
+   if(!map.lair.cards.length)delete map.lair;
+  }
+  return;
+ }
+ if(c.kind==='lair.attach'||c.kind==='lair.detach'){
+  if(card.type!=='lair'||s.system.id!=='d20'||s.combat.active)throw new GameError('Настройте действия логова D&D 5e до начала боя');
+  if(c.kind==='lair.detach'){
+   if(!scene.lair)return;
+   scene.lair.cards=scene.lair.cards.filter(id=>id!==card.id);
+   if(!scene.lair.cards.length)delete scene.lair;
+   return;
+  }
+  if(!target||target.ownerId||target.reserve)throw new GameError('Выберите хозяина логова под управлением мастера');
+  const lair=scene.lair??={actorId:target.id,cards:[]};
+  if(lair.actorId!==target.id)throw new GameError('Сначала снимите действия прежнего хозяина логова');
+  if(lair.cards.includes(card.id))return;
+  if(lair.cards.length>=20)throw new GameError('К одному логову можно привязать до 20 действий');
+  lair.cards.push(card.id);
+  return;
+ }
+ if(c.kind==='power.attach'||c.kind==='power.detach'){
+  if(!target||target.reserve||s.system.id!=='d20')throw new GameError('Выберите участника D&D 5e на текущей сцене');
+  const powers=(target.customPowers??[]).filter(power=>power.id!==card.id);
+  if(c.kind==='power.attach'){
+   if(!card.power)throw new GameError('Сначала сохраните параметры боевого действия');
+   if(powers.length>=30)throw new GameError('У персонажа уже 30 собственных действий');
+   powers.push(customPowerSchema.parse({...card.power,id:card.id,name:card.name,description:card.body}));
+  }
+  target.customPowers=powers;
+  return;
+ }
+ if(card.type==='lair'&&s.combat.active)throw new GameError('Используйте окно логова на инициативе 20');
  if(c.kind==='reset'){delete card.done;delete card.found;return;}
  if(card.type==='table'){
   const lines=card.body.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -110,7 +180,9 @@ export function workshop(s:WorldState,c:Command){
   const success=roll.total>=card.dc;
   if(success&&search)card.found=true;
   if(success&&!search&&card.type!=='npc')card.done=true;
-  record(card.name+' · '+target.name+' · '+skill+' ('+(bonus>=0?'+':'')+bonus+') · '+roll.total+' против '+card.dc+' · '+(success?'успех':'провал'));return;
+  record(card.name+' · '+target.name+' · '+skill+' ('+(bonus>=0?'+':'')+bonus+') · '+roll.total+' против '+card.dc+' · '+(success?'успех':'провал'));
+  if(!success)advanceAlarm(s,scene,card.alarmOnFailure??0,record);
+  return;
  }
  if(card.type==='trap'&&card.done)throw new GameError('Ловушка обезврежена');
  if(card.type==='trap')card.done=true;

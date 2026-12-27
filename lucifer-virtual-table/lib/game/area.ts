@@ -21,7 +21,7 @@ export function needsAreaPoint(action: Pick<BattleAction, 'range' | 'shape'>) {
 }
 
 export function areaTemplate(scene: Scene, actor: BattlePoint, aim: BattlePoint | null | undefined,
-  action: Pick<BattleAction, 'range' | 'radius' | 'shape' | 'width' | 'centered' | 'spreadsAroundCorners'>): AreaTemplate | null {
+  action: Pick<BattleAction, 'range' | 'radius' | 'shape' | 'width' | 'centered' | 'spreadsAroundCorners'> & {id?:string}): AreaTemplate | null {
   if (!action.radius || !aim && needsAreaPoint(action)) return null;
   const origin = action.range === 0 ? {x: actor.x, y: actor.y} : aim!;
   const scale = sceneDistanceScale(scene), size = action.radius * scale, shape = action.shape ?? 'sphere';
@@ -30,7 +30,8 @@ export function areaTemplate(scene: Scene, actor: BattlePoint, aim: BattlePoint 
   const dx = (aim?.x ?? actor.x) - actor.x, dy = (aim?.y ?? actor.y) - actor.y;
   const length = Math.hypot(dx, dy);
   if (action.range === 0 && length < .01) return null;
-  const ux = length ? dx / length : 1, uy = length ? dy / length : 0;
+  const alignToGrid=action.id==='spell:cloud-of-daggers';
+  const ux = length&&!alignToGrid ? dx / length : 1, uy = length&&!alignToGrid ? dy / length : 0;
   const position = (forward: number, sideways: number): BattlePoint => ({
     x: origin.x + ux * forward - uy * sideways,
     y: origin.y + uy * forward + ux * sideways,

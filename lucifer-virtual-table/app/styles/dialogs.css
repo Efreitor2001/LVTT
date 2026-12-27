@@ -13,16 +13,19 @@
 
 .modal-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--outline);
 }
 
+.modal-heading > div:first-child { min-width: 0; margin-right: auto; }
+.modal-heading > .icon-button { flex: none; background: var(--surface); border-radius: 9px; width: 38px; height: 38px; }
+.modal-heading > .secondary { flex: none; }
 .modal-heading h2 {
-  font-size: 23px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 740;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -60,7 +63,8 @@
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 14px;
+  gap: 2px 18px;
+  align-items: end;
 }
 
 .modal-actions {
@@ -79,6 +83,19 @@
   padding-top: 16px;
 }
 
+@media (min-height: 550px) {
+  .modal-content:has(> form > .modal-actions:last-child) { scroll-padding-bottom: 92px; }
+  .modal-content > form > .modal-actions:last-child {
+    position: sticky;
+    bottom: -20px;
+    z-index: 2;
+    padding-block: 12px;
+    background: var(--paper);
+  }
+}
+@media (max-width: 520px) {
+  .modal-content > form > .modal-actions:last-child { bottom: -15px; }
+}
 .modal-actions .danger-button {
   margin-right: auto;
 }
@@ -224,6 +241,7 @@ details {
   border-radius: 7px;
 }
 
+details[open] > summary { margin-bottom: 12px; }
 summary { color: var(--ink); font-size: 11px; cursor: pointer; }
 details p { margin: 15px 0; }
 
@@ -243,7 +261,7 @@ details p { margin: 15px 0; }
 .journal-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 10px;
 }
 
 .journal-list button,
@@ -289,7 +307,7 @@ details p { margin: 15px 0; }
 .formula-examples {
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: 9px;
   max-height: 430px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -517,4 +535,14 @@ details p { margin: 15px 0; }
 }
 @keyframes dice-dismiss {
   to { opacity: 0; transform: scale(.35); }
+}
+
+.modal-content label > input[type=color] { display: block; }
+.modal-content > .secondary + .secondary,
+.modal-content > .secondary + form { margin-top: 12px; }
+@media (max-width: 520px) {
+  .modal-heading:has(> .secondary) { flex-wrap: wrap; gap: 10px; }
+  .modal-heading > .secondary { order: 1; flex-basis: 100%; }
+  .modal-heading > div:first-child { max-width: calc(100% - 52px); }
+  .modal-heading h2 { font-size: 20px; }
 }

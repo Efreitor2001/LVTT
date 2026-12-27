@@ -9,7 +9,7 @@ import {registerArrivalInCombat} from './region';
 import {abilityFormula,equipment,equip,slot} from './equipment';
 import {russianName} from './srd-ru';
 import {potions} from './rest';
-import {markDeathSave,rechargeActions} from './battle';
+import {beginFirstTurn} from './battle';
 
 export function availableHero(token:Token) {
  return token.claimable && !token.ownerId && !token.hidden && !token.reserve && token.faction==='party' && !token.monsterId;
@@ -67,7 +67,7 @@ function alive(state:WorldState,token:Token) {
  return state.system.id!=='d20'||deathSaves(token)?.status!=='dead';
 }
 
-export function beginEncounter(state:WorldState,scene:Scene,rollInitiative=false) {
+export function beginEncounter(state:WorldState,scene:Scene,rollInitiative=false,surprised?:string[]) {
  if(state.combat.active)throw new GameError('Бой уже идёт');
  const participants=scene.tokens.filter(token=>!token.reserve&&alive(state,token));
  if(!participants.length)throw new GameError('Добавьте участников боя');
@@ -78,8 +78,9 @@ export function beginEncounter(state:WorldState,scene:Scene,rollInitiative=false
   order:participants.sort((a,b)=>b.initiative-a.initiative).map(t=>t.id),
   movement:{},actions:{},bonus:{},reactions:{},dash:{},attacksRemaining:{},effects:[],
  };
- rechargeActions(participants[0]);
- markDeathSave(state);
+ const surprisedParticipants=state.system.id==='d20'?state.combat.order.filter(id=>surprised?.includes(id)):[];
+ if(surprisedParticipants.length)state.combat.tactics={surprised:surprisedParticipants};
+ beginFirstTurn(state);
 }
 
 export function prepareEncounter(state:WorldState,scene:Scene,command:Command) {
@@ -115,10 +116,10 @@ export function rememberAction(original:WorldState,state:WorldState,command:Comm
   if(state.combatUndo?.rulingId&&!state.rulings?.some(r=>r.id===state.combatUndo?.rulingId))delete state.combatUndo;
   return;
  }
- if(command.type==='combat.react'||command.type==='combat.shield'||command.type==='combat.reveal'||command.type==='combat.undo'||command.type.startsWith('check.')||command.type.startsWith('journal.')||command.type==='pause'||command.type==='ambience'||command.type==='time.set')return;
+ if(command.type==='combat.react'||command.type==='combat.shield'||command.type==='combat.resistance'||command.type==='combat.reveal'||command.type==='combat.undo'||command.type==='rules.combat'||command.type.startsWith('check.')||command.type.startsWith('journal.')||command.type==='pause'||command.type==='ambience'||command.type==='time.set')return;
  delete state.combatUndo;
  const action=command.type.startsWith('combat.')||['move','item.use','token.damage','floor.travel','token.fall','token.altitude','encounter.release'].includes(command.type);
- if(action&&(original.combat.active||state.combat.active||['combat.act','combat.feature','magic.end','magic.mark','token.damage','token.fall'].includes(command.type))){
+ if(action&&(original.combat.active||state.combat.active||['combat.act','combat.feature','combat.effect.remove','combat.zone','magic.end','magic.mark','token.damage','token.fall'].includes(command.type))){
   const scene=original.scenes.find(s=>s.id===original.activeScene)!;
   state.combatUndo={sceneId:scene.id,combat:original.combat,tokens:scene.tokens};
  }

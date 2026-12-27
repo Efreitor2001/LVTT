@@ -13,12 +13,13 @@ export function focus(state:WorldState,id:string){
  if(!groups||!state.scenes.some(s=>s.id===id))throw new GameError('Локация недоступна',409);
  const target=groups.battles.find(b=>b.sceneId===id);
  groups.battles=groups.battles.filter(b=>b.sceneId!==id&&b.sceneId!==state.activeScene);
- groups.battles.push({sceneId:state.activeScene,combat:state.combat,combatUndo:state.combatUndo,interrupt:state.interrupt,shieldPrompt:state.shieldPrompt});
+ groups.battles.push({sceneId:state.activeScene,combat:state.combat,combatUndo:state.combatUndo,interrupt:state.interrupt,shieldPrompt:state.shieldPrompt,resistancePrompt:state.resistancePrompt});
  state.activeScene=id;
  state.combat=target?.combat??{active:false,round:1,turn:0,order:[]};
  state.combatUndo=target?.combatUndo;
  state.interrupt=target?.interrupt;
  state.shieldPrompt=target?.shieldPrompt;
+ state.resistancePrompt=target?.resistancePrompt;
 }
 export function loadParty(state:WorldState,member:Pick<Member,'userId'|'role'>){
  if(member.role!=='gm'&&state.groups)focus(state,sceneFor(state,member.userId));

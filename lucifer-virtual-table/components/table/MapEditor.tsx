@@ -367,21 +367,22 @@ export default function MapEditor({scene,worldId,scope,draftKey,command,upload,o
  const cropNode=(gesture?.mode==='crop'||gesture?.mode==='extract')?doc.elements.find(n=>n.id===gesture.ids[0]):undefined;
  const cropBox=cropNode&&gesture?rasterSelection(cropNode,gesture.start,gesture.current):null;
  const showRect=gesture&&(gesture.mode==='marquee'||gesture.mode==='fog');
- return <Modal title="Редактор карт" onClose={()=>{if(!busy&&history.flush())onClose();}} full>
-  <div className="map-editor" aria-busy={busy}>
-   <div className="editor-top">
+ return <Modal title="Редактор карт" subtitle={scene.name} actions={
     <div className="editor-history">
      <button type="button" aria-label="Отменить изменение карты" title="Ctrl+Z" disabled={busy||!history.canUndo} onClick={undo}><Undo2 size={16}/></button>
      <button type="button" aria-label="Повторить изменение карты" title="Ctrl+Shift+Z" disabled={busy||!history.canRedo} onClick={redo}><Redo2 size={16}/></button>
-     <span className={history.dirty?'editor-unsaved':''}>{history.dirty?'Черновик':'Сохранено'}</span>
+     <span role="status" className={history.dirty?'editor-unsaved':''}>{history.dirty?'Черновик':'Сохранено'}</span>
     </div>
+  } onClose={()=>{if(!busy&&history.flush())onClose();}} full>
+  <div className="map-editor" aria-busy={busy}>
+   <div className="editor-top">
     <div className="editor-top-actions">
-     <button className="secondary" type="button" disabled={busy} onClick={newMap}><Plus size={15}/>Создать карту</button>
-     <button className="secondary" type="button" disabled={busy} onClick={()=>imageInput.current?.click()}><Upload size={15}/>Загрузить изображение</button>
+     <button title="Создать карту" aria-label="Создать карту" className="secondary" type="button" disabled={busy} onClick={newMap}><Plus size={17}/><span>Создать карту</span></button>
+     <button title="Загрузить изображение" aria-label="Загрузить изображение" className="secondary" type="button" disabled={busy} onClick={()=>imageInput.current?.click()}><Upload size={17}/><span>Загрузить изображение</span></button>
      <MapEditorDocuments worldId={worldId} sceneId={scene.id} floorId={scene.viewFloorId} title={scene.name} scope={scope} revision={revision} snapshot={history.draft}
       upload={upload} replace={replace} notify={notify} exportImage={exportImage} pngDouble={pngScale===2}/>
-     <button className={'secondary'+(preview?' active':'')} type="button" aria-pressed={preview} onClick={()=>{updateGesture(null);setPreview(!preview);}}><Eye size={15}/>Глазами игрока</button>
-     <button className="primary" type="button" onClick={()=>void save()} disabled={busy||oldMap||!!history.recovery}><Save size={16}/>{busy?'Подождите…':'Опубликовать'}</button>
+     <button title="Глазами игрока" aria-label="Глазами игрока" className={'secondary'+(preview?' active':'')} type="button" aria-pressed={preview} onClick={()=>{updateGesture(null);setPreview(!preview);}}><Eye size={17}/><span>Глазами игрока</span></button>
+     <button className="primary ts-button" type="button" onClick={()=>void save()} disabled={busy||oldMap||!!history.recovery}><Save size={16}/>{busy?'Подождите…':'Опубликовать'}</button>
     </div>
    </div>
    {history.recovery&&<div className="editor-recovery">{history.recovery.revision===revision?'Найден локальный черновик.':'Найден черновик от предыдущей версии.'}<button type="button" onClick={()=>{resetSelection();history.restoreRecovery();}}>Восстановить</button><button type="button" onClick={history.discardRecovery}>Отклонить</button></div>}
@@ -391,7 +392,7 @@ export default function MapEditor({scene,worldId,scope,draftKey,command,upload,o
     {owners.length>1&&<label>От лица<select value={viewer} onChange={e=>setPreviewOwner(e.target.value)}>{owners.map(([owner,name])=><option value={owner} key={owner}>{name}</option>)}</select></label>}
    </div>}
    <div className="editor-workspace">
-    <nav className="editor-tools" aria-label="Инструменты редактора карт">{toolGroups.map((group,index)=><div className="editor-tool-group" key={index}>{group.map(([value,label,Icon,key])=><button type="button" key={value} className={tool===value&&!preview?'active':''} aria-label={label} title={label+(key?' ('+key+')':'')} onClick={()=>chooseTool(value)}><Icon size={16}/><span>{label}</span></button>)}</div>)}</nav>
+    <nav className="editor-tools" aria-label="Инструменты редактора карт">{toolGroups.map((group,index)=><div className="editor-tool-group" key={index}>{group.map(([value,label,Icon,key])=><button type="button" key={value} className={tool===value&&!preview?'active':''} aria-pressed={tool===value&&!preview} aria-label={label} title={label+(key?' ('+key+')':'')} onClick={()=>chooseTool(value)}><Icon size={17}/><span>{label}</span>{key&&<kbd>{key}</kbd>}</button>)}</div>)}</nav>
     <div className="editor-canvas-wrap">
      {scene.referenceImage&&<details className="editor-reference"><summary>Рисунок локации</summary>
       {/* eslint-disable-next-line @next/next/no-img-element -- editor reference may be a private campaign asset. */}

@@ -7,6 +7,8 @@ import {spatialClear,spatialDistance} from './floor-geometry';
 import {rank} from './class-levels';
 import type {Scene,Token,WorldState,Member,Command} from './types';
 import type {BattleAction} from './combat-types';
+import type {SpatialPoint} from './floor-geometry';
+import {positionedZone,pulseRule,type GuardianChoices} from './spell-zones';
 
 export function applyMetamagic(t:Token,spell:BattleAction,kind:unknown,combat:boolean){
  if(kind!=='quick'&&kind!=='distant')throw new GameError('Выберите вариант метамагии');
@@ -26,11 +28,11 @@ export function applyMetamagic(t:Token,spell:BattleAction,kind:unknown,combat:bo
 }
 
 const zones:Record<string,[number,number,boolean]>={
- 'spirit-guardians':[15,30,true],moonbeam:[5,40,false],darkness:[15,30,false],
+ 'spirit-guardians':[15,30,true],'cloud-of-daggers':[2.5,5,false],moonbeam:[5,40,false],darkness:[15,30,false],
  'fog-cloud':[20,40,false],cloudkill:[20,40,false],'sleet-storm':[40,20,false],'stinking-cloud':[20,40,false],
  'antilife-shell':[10,20,true],'globe-of-invulnerability':[10,20,false],silence:[20,40,false]
 };
-export function startMagic(scene:Scene,t:Token,a:BattleAction,x:number,y:number,floorId:string,target?:Token){
+export function startMagic(scene:Scene,t:Token,a:BattleAction,point:SpatialPoint,target?:Token,privateTo?:string,guardians?:GuardianChoices){
  const id=a.id.slice(6);
  const duration=id==='hunters-mark'?(a.level>=5?14400:a.level>=3?4800:600):a.durationRounds;
  t.magicDuration=duration;
@@ -40,8 +42,16 @@ export function startMagic(scene:Scene,t:Token,a:BattleAction,x:number,y:number,
  }
  if(!Object.hasOwn(zones,id))return;
  const [radius,height,follow]=zones[id];
- t.spellZone={id:crypto.randomUUID(),name:a.name,floorId,x,y,follow,
-  radius:feetToScene(scene,radius*(id==='fog-cloud'?a.level:1)),height:feetToScene(scene,height)};
+ const shape=id==='spirit-guardians'?'sphere':id==='cloud-of-daggers'?'cube':undefined;
+ t.spellZone={id:crypto.randomUUID(),name:a.name,floorId:floorOf(point),x:point.x,y:point.y,follow,shape,
+  altitude:shape==='cube'?point.altitude:undefined,
+  radius:feetToScene(scene,radius*(id==='fog-cloud'?a.level:1)),height:feetToScene(scene,height),spellLevel:a.level};
+ if(pulseRule(a.id)){
+  const spirit=id==='spirit-guardians';
+  t.spellZone.pulse={slot:Math.max(spirit?3:2,a.level),dc:a.saveDC??12,privateTo,
+   exempt:spirit?[...new Set(guardians?.exempt??[t.id])]:undefined,damageType:spirit?guardians?.damageType:undefined};
+ }
+ t.spellZone=positionedZone(t.spellZone,t);
 }
 export function elapseSpell(scene:Scene,t:Token,rounds:number){
  if(t.magicDuration!==undefined&&t.concentration&&(t.magicDuration-=rounds)<=0)clearConcentration(scene,t);
@@ -52,9 +62,10 @@ export function maintainSpells(state:WorldState,scene:Scene,remove:(s:WorldState
  if(generated.length||objects.length){
   const base=scene.floorZones?.filter(zone=>!zone.temporary)??[];
   for(const t of objects){
-   const z=t.spellZone!;
-   if(z.follow)Object.assign(z,{x:t.x,y:t.y,floorId:floorOf(t)});
-   base.push({...z,active:true,temporary:true,source:t.id});
+   const z=t.spellZone=positionedZone(t.spellZone!,t);
+   const {id,name,x,y,floorId,radius,height,shape,altitude}=z;
+   base.push({id,name,x,y,floorId,radius,height,shape,altitude,active:true,temporary:true,source:t.id,spellId:t.concentration??undefined,
+    tone:z.pulse?.damageType==='necrotic'?'ash':undefined});
   }
   scene.floorZones=base;
  }

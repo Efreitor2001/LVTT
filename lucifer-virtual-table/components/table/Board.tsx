@@ -8,22 +8,29 @@ import {floorOpenings,zoneSlice} from '../../lib/game/floor-geometry';
 import {finalTokenMove,startTokenDrag,updateTokenDrag,type TokenDrag} from '../../lib/game/token-drag';
 import type {DragUpdate,LiveToken} from '../../lib/game/live';
 import type {CombatEffect} from '../../lib/game/combat-types';
+import {effectVisual} from '../../lib/game/combat-visuals';
 import {mapDistance,movementLeft,movementProblem} from '../../lib/game/movement';
 import {finishers} from './finisher-art';
-import BattleEffects,{AreaOutline} from './BattleEffects';
+import {TokenHealthRing} from './TokenHealthRing';
+import {useCombatHealth} from './use-combat-health';
+import BattleEffects,{AreaOutline,BattleFinishers} from './BattleEffects';
+import {visibleFxTokens,zoneProfile} from './battle-fx-scene';
+import {fxPalette} from './battle-fx-art';
 import {BoardArtwork,FogArtwork,GridArtwork} from './BoardLayers';
 import SceneLighting from './SceneLighting';
 import {TimeOfDayControl,type Daylight} from './TimeOfDayControl';
 import {portraitForToken} from '../../lib/game/models';
-import {areaTemplate,areaCoverage,sceneDistanceScale} from '../../lib/game/area';
+import {areaTemplate,areaCoverage} from '../../lib/game/area';
 import {mapDrawings,drawingContains,drawingNames} from '../../lib/game/drawings';
-import {isProne,vitalityLabel} from '../../lib/game/vitality';
+import {vitalityLabel} from '../../lib/game/vitality';
 import type {AreaAim} from './BattlePanel';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 const Map3D=dynamic(()=>import('./Map3D'),{ssr:false});
 type Point={x:number;y:number};
-const TOOLS=[{id:'select',icon:MousePointer2,label:'Выбор токена',key:'V'},{id:'pan',icon:Hand,label:'Перемещение карты',key:'H'},{id:'ruler',icon:Ruler,label:'Измерить расстояние',key:'R'},{id:'ping',icon:MapPin,label:'Указать на карте',key:'P'},{id:'line',icon:Pencil,label:'Нарисовать линию',key:'B'},{id:'circle',icon:CircleDashed,label:'Шаблон области',key:'C'},{id:'reveal',icon:ScanEye,label:'Открыть туман',key:'O'},{id:'fog',icon:CloudFog,label:'Закрыть область',key:'F'},{id:'wall',icon:BrickWall,label:'Стена или преграда',key:'W'},{id:'erase',icon:Eraser,label:'Ластик областей и тумана',key:'E'}];
+const NAVIGATION=[{id:'select',icon:MousePointer2,label:'Выбор токена',key:'V'},{id:'pan',icon:Hand,label:'Перемещение карты',key:'H'},{id:'ruler',icon:Ruler,label:'Измерить расстояние',key:'R'},{id:'ping',icon:MapPin,label:'Указать на карте',key:'P'}];
+const DRAWING=[{id:'line',icon:Pencil,label:'Нарисовать линию',key:'B'},{id:'circle',icon:CircleDashed,label:'Шаблон области',key:'C'},{id:'reveal',icon:ScanEye,label:'Открыть туман',key:'O'},{id:'fog',icon:CloudFog,label:'Закрыть область',key:'F'},{id:'wall',icon:BrickWall,label:'Стена или преграда',key:'W'},{id:'erase',icon:Eraser,label:'Ластик областей и тумана',key:'E'}];
+const TOOLS=[...NAVIGATION,...DRAWING];
 export function Portrait({token,size=42}:{token:Pick<Token,'portrait'|'portraitAsset'|'color'|'name'>;size?:number}){return <span className="portrait" style={{width:size,height:size,borderColor:token.color,backgroundColor:token.color+'25'}}><Image unoptimized width={size} height={size} src={portraitForToken(token)} alt={token.name} draggable={false}/></span>;}
 export default function Board({worldId,scene,location,daylight,floorControls,markers,onMarker,overlay,fullscreenTools,onFloor,gm,userId,paused,selected,onSelect,onSheet,command,ping,playerPreview,remotePing,liveTokens={},onDrag,revokedDrag,combat,systemId,onError,heldForDice,effects=[],aiming=false,aim,areaAim,onCancelAim,onTarget}:{worldId:string;scene:Scene;location:Scene;daylight:Daylight;floorControls:React.ReactNode;markers:{id:string;title:string;x:number;y:number}[];onMarker:(id:string)=>void;overlay?:React.ReactNode;fullscreenTools?:React.ReactNode;onFloor:(id:string)=>void;gm:boolean;userId:string;paused:boolean;selected:string|null;onSelect:(id:string|null)=>void;onSheet:(id:string)=>void;command:(c:Command)=>Promise<boolean>;ping:(p:Point)=>void;playerPreview:boolean;remotePing?:Point & {id:string}|null;liveTokens?:Record<string,LiveToken>;onDrag?:(update:DragUpdate)=>void;revokedDrag?:{id:string;gestureId:string}|null;combat?:WorldState['combat'];systemId?:string;onError?:(message:string)=>void;heldForDice?:string;effects?:CombatEffect[];aiming?:boolean;aim?:{id?:string;x:number;y:number}|null;areaAim?:AreaAim|null;onCancelAim?:()=>void;onTarget?:(point:{id?:string;x:number;y:number})=>void}){
  const [viewMode,setViewMode]=useState<'2d'|'iso'|'3d'>('2d');
@@ -35,7 +42,8 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
   setViewMode(saved==='iso'||saved==='3d'?saved:'2d');
  },[viewKey]);
  const board=useRef<HTMLDivElement>(null),[expanded,setExpanded]=useState(false),viewport=useRef<{x:number;y:number;focus:HTMLElement|null}|null>(null);
- const svg=useRef<SVGSVGElement>(null),[tool,setTool]=useState('select'),[zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0}),[lastPing,setLastPing]=useState<Point|null>(null);
+ const svg=useRef<SVGSVGElement>(null),fxAnchor=useRef<SVGGElement>(null);
+ const [tool,setTool]=useState('select'),[zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0}),[lastPing,setLastPing]=useState<Point|null>(null);
  const [gesture,setGesture]=useState<{pointerId:number;start:Point;current:Point;pan?:Point}|null>(null);
  const tokenDrag=useRef<TokenDrag|null>(null),[tokenPreview,setTokenPreview]=useState<TokenDrag|null>(null),[placement,setPlacement]=useState<TokenDrag|null>(null);
  const {width,height}=mapSize(scene.mapData);
@@ -46,7 +54,8 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
    const strips=zoneSlice(location,zone,floorId);
    if(!strips.length)return [];
    const path=strips.map(({x,y,width,height})=>`M ${x} ${y} h ${width} v ${height} h ${-width} Z`).join(' ');
-   return [{id:zone.id,name:zone.name,path}];
+   const palette=fxPalette[zoneProfile(zone).tone];
+   return [{id:zone.id,name:zone.name,path,color:palette.shade}];
   });
  },[location,scene.viewFloorId,viewMode]);
  const artId=useId(),floorArtwork=useRef<SVGSVGElement>(null),otherArtwork=useRef<HTMLDivElement>(null),drawings=mapDrawings(scene);
@@ -80,10 +89,14 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
  async function showNote(id:string){if(expanded)await toggleFullscreen();onMarker(id);}
  async function openSheet(id:string){if(expanded)await toggleFullscreen();onSheet(id);}
  const visibleGM=gm&&!playerPreview;
+ const presentation=useCombatHealth(JSON.stringify([worldId,scene.id,scene.viewFloorId??groundFloor,visibleGM,playerPreview]),
+  scene.tokens,combat?.effects??effects,heldForDice,systemId==='d20');
  const [hover,setHover]=useState<Point|null>(null);
  const previewActor=areaAim&&scene.tokens.find(t=>t.id===areaAim.actorId);
  const template=areaAim&&previewActor?areaTemplate(scene,previewActor,(aiming?hover:null)??aim,areaAim.action):null;
- const lastAction=effects.findLast(e=>!['death-save','first-aid'].includes(e.kind));
+ const lastAction=effects.findLast(e=>['slash','claw','hammer','arrow'].includes(effectVisual(e).style));
+ const fxTokens=visibleFxTokens(scene.tokens,scene.viewFloorId??groundFloor,visibleGM)
+  .filter(token=>liveTokens[token.id]?.visible!==false);
  const strike=lastAction?.results.find(r=>r.finisher)?.finisher;
  const actorId=lastAction?.actorId,actionId=lastAction?.id,createdAt=lastAction?.createdAt;
  const dx=lastAction?lastAction.to.x-lastAction.from.x:0,dy=lastAction?lastAction.to.y-lastAction.from.y:0;
@@ -191,13 +204,23 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
  const selectedToken=scene.tokens.find(t=>t.id===selected),left=selectedToken&&combat?movementLeft({combat},selectedToken):0;
  const active=gesture&&!gesture.pan;
  const distance=gesture?mapDistance(scene,gesture.start,gesture.current,systemId==='d20'):0;
+ const navigation=viewMode==='2d' ? NAVIGATION : TOOLS.filter(t=>['select','pan','ping'].includes(t.id)||(visibleGM&&t.id==='erase'));
+ function toolButton(t: (typeof TOOLS)[number]) {
+  return <button key={t.id} aria-label={t.label} aria-pressed={tool===t.id} title={t.label+' ('+t.key+')'}
+   onClick={()=>{
+    setTool(tool===t.id&&t.id==='erase'?'select':t.id);
+    if(t.id==='erase'){onCancelAim?.();setHover(null);}
+   }}>
+   <t.icon size={18}/>
+  </button>;
+ }
  return <div ref={board} data-time={daylight.timeOfDay} className={`board tool-${tool} ${viewMode!=='2d'?'board-3d':''} ${expanded?'board-expanded':''}`}><svg ref={svg} viewBox={`0 0 ${width} ${height}`} className="map-svg" aria-label={`Карта: ${scene.name}`} onPointerDown={down} onPointerMove={move} onPointerLeave={()=>setHover(null)} onPointerUp={up} onDoubleClick={event=>{
   if(tool!=='select'||aiming)return;
   const id=document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-token]')?.getAttribute('data-token');
   if(id)void openSheet(id);
  }} onPointerCancel={e=>cancelGesture(e.pointerId)} onLostPointerCapture={e=>cancelGesture(e.pointerId)} onWheel={e=>{if(e.ctrlKey)e.preventDefault();changeZoom(zoom*Math.exp(-e.deltaY*.002),{x:e.clientX,y:e.clientY});}}>
  <defs><filter id="token-shadow"><feDropShadow dx="0" dy="6" stdDeviation="6" floodOpacity=".65"/></filter></defs>
- <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}><BoardArtwork scene={scene} prefix={artId}/><SceneLighting scene={scene} prefix={artId} timeOfDay={daylight.timeOfDay}/>
+ <g ref={fxAnchor} transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}><BoardArtwork scene={scene} prefix={artId}/><SceneLighting scene={scene} prefix={artId} timeOfDay={daylight.timeOfDay}/>
  <GridArtwork scene={scene} id={artId+'-grid'}/>{drawings.map(d=>draw(d,d.id))}
  <FogArtwork scene={visionScene} userId={userId} id={artId+'-fog'} gm={visibleGM}/>
  {visibleGM&&tool==='erase'&&drawings.filter(d=>d.kind==='fog'||d.kind==='reveal').map(d=>d.kind==='fog'
@@ -206,11 +229,13 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
  {visibleGM&&(scene.walls??[]).map(w=><g key={w.id} data-wall={w.id} className="map-wall"><line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="transparent" strokeWidth="18"/><line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={w.open?'#93bda0':'#e3b16e'} strokeWidth="5" strokeDasharray={w.open?'12 10':undefined}/></g>)}
  {combat?.active&&selectedToken&&<g pointerEvents="none">{scene.grid==='square'&&systemId==='d20'?<rect x={selectedToken.x-left/scene.distance*scene.gridSize} y={selectedToken.y-left/scene.distance*scene.gridSize} width={left/scene.distance*scene.gridSize*2} height={left/scene.distance*scene.gridSize*2} fill="#8fbda40d" stroke="#8fbda4" strokeOpacity=".5" strokeDasharray="8 8"/>:<circle cx={selectedToken.x} cy={selectedToken.y} r={left/scene.distance*scene.gridSize} fill="#8fbda40d" stroke="#8fbda4" strokeOpacity=".5" strokeDasharray="8 8"/>}<text x={selectedToken.x} y={selectedToken.y-65} textAnchor="middle" fill={tokenPreview?.error?'#ee947d':'#c3dbc7'} fontSize="16">{tokenPreview?.error?'Предел движения или преграда':(visibleGM?'Бюджет игрока: ':'Осталось: ')+left.toFixed(1)+' '+scene.unit}</text></g>}
  {floorOpenings(location,scene.viewFloorId??groundFloor).map(hole=><circle key={hole.x+':'+hole.y} cx={hole.x} cy={hole.y} r={hole.radius} fill="#101d19" stroke="#a99a76" strokeWidth="2" pointerEvents="none"/>)}
- {gasFootprints.map(zone=><path key={zone.id} data-zone={zone.id} d={zone.path} fill="#a8cf7b4d" pointerEvents="none"><title>{zone.name}</title></path>)}
+ {gasFootprints.map(zone=><path key={zone.id} data-zone={zone.id} d={zone.path} fill={zone.color} fillOpacity=".3" pointerEvents="none"><title>{zone.name}</title></path>)}
  {scene.tokens.filter(t=>visibleGM||!t.hidden).filter(t=>!liveTokens[t.id]||liveTokens[t.id].sceneId!==scene.id||liveTokens[t.id].visible).map(t=>{const local=localPosition(t.id),dragging=!!local,live=liveTokens[t.id]?.sceneId===scene.id?liveTokens[t.id]:undefined,p=local??(live?.visible?{x:live.x!,y:live.y!}:t);return <g key={t.id} data-token={t.id} data-live-moving={!!live&&!dragging} style={{transform:`translate(${p.x}px, ${p.y}px)`,transition:live&&!dragging?'transform 70ms linear':'none'}} transform={`translate(${p.x} ${p.y})`} className={`map-token ${selected===t.id?'selected':''} ${live&&!dragging?'live-moving':''}`} opacity={t.hidden?.45:1} role="button" tabIndex={0} aria-label={`Персонаж ${t.name}${t.altitude?' на высоте '+t.altitude+' '+scene.unit:''}`} onKeyDown={e=>{if(e.key==='Enter')openSheet(t.id);}}>
  {selected===t.id&&<><circle r="45" className="selection-ring" fill="none" stroke={t.color} strokeWidth="2" strokeDasharray="8 5"/><path d="M -49 0 H -40 M 40 0 H 49 M 0 -49 V -40 M 0 40 V 49" stroke={t.color} strokeWidth="3"/></>}
- <g className="token-figure" opacity={t.hp<=0?.55:1}><circle r="34" fill="#171d22" stroke={t.color} strokeWidth="3.5" filter="url(#token-shadow)"/><image href={portraitForToken(t)} preserveAspectRatio="xMidYMid slice" x="-29" y="-29" width="58" height="58" clipPath="circle(29px at 29px 29px)" pointerEvents="none"/></g><path d="M -24 30 H 24" stroke="#171d22" strokeWidth="7" strokeLinecap="round"/><path d={`M -24 30 h ${48*Math.max(0,Math.min(1,t.hp/t.maxHp))}`} stroke={t.hp/t.maxHp>.3?'#7fb58b':'#de745f'} strokeWidth="5" strokeLinecap="round"/><rect x="-65" y="43" width="130" height="25" rx="6" fill="#14191dd9"/><text textAnchor="middle" y="60" fill="#eee8dc" fontSize="16" fontFamily="sans-serif">{t.name}</text>{(t.conditions.length>0||t.hp<=0)&&<text textAnchor="middle" y="-43" fill="#e7b97a" fontSize="17">{systemId==='d20'&&t.hp<=0?vitalityLabel(t):systemId==='d20'&&isProne(t)?'Лежит':t.conditions.map(()=> '◆').join(' ')}</text>}</g>;})}
- {viewMode==='2d'&&<BattleEffects effects={effects} tokens={visionScene.tokens.filter(t=>visibleGM||!t.hidden)} scale={sceneDistanceScale(scene)}/>}
+ <g className="token-figure" opacity={(presentation.get(t.id)?.hp??t.hp)<=0 ? .55 : 1}><circle r="34" fill="#171d22" stroke={t.color} strokeWidth="3.5" filter="url(#token-shadow)"/><image href={portraitForToken(t)} preserveAspectRatio="xMidYMid slice" x="-29" y="-29" width="58" height="58" clipPath="circle(29px at 29px 29px)" pointerEvents="none"/></g>
+ <TokenHealthRing token={t} health={presentation.get(t.id)} visible={visibleGM||t.ownerId===userId||t.faction!=='hostile'||!scene.privateStats?.hp} d20={systemId==='d20'}/>
+ <rect x="-65" y="46" width="130" height="25" rx="6" fill="#14191dd9"/><text textAnchor="middle" y="63" fill="#eee8dc" fontSize="16" fontFamily="sans-serif">{t.name}</text>{systemId==='d20'&&(presentation.get(t.id)?.hp??t.hp)<=0&&<text textAnchor="middle" y="-50" fill="#e7b97a" fontSize="17">{presentation.has(t.id)?'0 ОЗ':vitalityLabel(t)}</text>}</g>;})}
+ {viewMode==='2d'&&<BattleFinishers effects={effects} tokens={fxTokens}/>}
  {template&&!playerPreview&&<><AreaOutline area={template} color="#ffbf77" label={Number((areaAim?.action.radius??0).toFixed(2)).toLocaleString('ru-RU')+' '+scene.unit}/>
  {affected.map(t=><circle className="ability-target-ring" key={t.id} cx={t.x} cy={t.y} r="40"/>)}</>}
  {aim&&!template&&!playerPreview&&<g pointerEvents='none'><circle cx={aim.x} cy={aim.y} r='45' fill='none' stroke='#ddb885' strokeWidth='3' strokeDasharray='8 6'/><path d={'M '+(aim.x-65)+' '+aim.y+' H '+(aim.x+65)+' M '+aim.x+' '+(aim.y-65)+' V '+(aim.y+65)} stroke='#ddb885' strokeWidth='2'/></g>}
@@ -231,6 +256,7 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
  {active&&tool==='fog'&&<rect x={Math.min(gesture.start.x,gesture.current.x)} y={Math.min(gesture.start.y,gesture.current.y)} width={Math.abs(gesture.current.x-gesture.start.x)} height={Math.abs(gesture.current.y-gesture.start.y)} fill="#171d22aa" stroke="#d7c5a5" strokeWidth="3"/>}
  {active&&tool==='reveal'&&<circle cx={gesture.start.x} cy={gesture.start.y} r={Math.hypot(gesture.current.x-gesture.start.x,gesture.current.y-gesture.start.y)} fill="#a5c8ae22" stroke="#a5c8ae" strokeWidth="3"/>}
  </g></svg>
+ {viewMode==='2d'&&<BattleEffects effects={effects} tokens={fxTokens} scene={scene} location={location} anchor={fxAnchor}/>}
  {viewMode!=='2d'&&scene.mapData?.version===2&&<svg ref={floorArtwork} style={{display:'none'}} aria-hidden="true"><BoardArtwork scene={scene} prefix={artId+'-floor'} floorOnly/>{(scene.grid==='hex'||scene.surfaceOnly&&scene.grid==='square')&&<GridArtwork scene={scene} id={artId+'-3d-grid'}/>}</svg>}
  {viewMode!=='2d'&&!!location.floors?.length&&<div ref={otherArtwork} hidden>{[groundFloor,...location.floors.map(f=>f.id)].filter(id=>id!==scene.viewFloorId).map(id=>{
   const map=floorMap(location,id);
@@ -240,7 +266,7 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
    <BoardArtwork scene={map} prefix={prefix} floorOnly/>{map.grid!=='none'&&<GridArtwork scene={map} id={prefix+'-grid'}/>}
   </svg>;
  })}</div>}
- {viewMode!=='2d'&&<Map3D timeOfDay={daylight.timeOfDay} heldForDice={heldForDice} mode={viewMode} scene={scene} location={location} onFloor={onFloor} floorArtwork={floorArtwork} otherArtwork={otherArtwork} gm={visibleGM} userId={userId} paused={paused} selected={selected} onSelect={onSelect} onSheet={openSheet} command={command} placeToken={placeToken} placement={placement} liveTokens={liveTokens} onDrag={onDrag} revokedDrag={revokedDrag} combat={combat} systemId={systemId} onError={onError} tool={tool} ping={ping} aiming={aiming&&!playerPreview} area={playerPreview?null:template} onHover={setHover} onTarget={onTarget}/>}
+ {viewMode!=='2d'&&<Map3D timeOfDay={daylight.timeOfDay} heldForDice={heldForDice} healthPresentation={presentation} mode={viewMode} scene={scene} location={location} onFloor={onFloor} floorArtwork={floorArtwork} otherArtwork={otherArtwork} gm={visibleGM} userId={userId} paused={paused} selected={selected} onSelect={onSelect} onSheet={openSheet} command={command} placeToken={placeToken} placement={placement} liveTokens={liveTokens} onDrag={onDrag} revokedDrag={revokedDrag} combat={combat} systemId={systemId} onError={onError} tool={tool} ping={ping} aiming={aiming&&!playerPreview} area={playerPreview?null:template} onHover={setHover} onTarget={onTarget}/>}
  {floorControls}
  <div className="board-display">
  <TimeOfDayControl {...daylight}/>
@@ -259,18 +285,13 @@ export default function Board({worldId,scene,location,daylight,floorControls,mar
   ))}
  </div>
  </div>
- <div className="map-tools" role="group" aria-label="Инструменты карты">
-  {TOOLS.filter(t => (viewMode === '2d' || ['select', 'pan', 'ping', 'erase'].includes(t.id)) && (visibleGM || ['select', 'pan', 'ruler', 'ping'].includes(t.id))).map(t => (
-   <button key={t.id} aria-label={t.label} aria-pressed={tool === t.id} title={`${t.label} (${t.key})`} onClick={() => {setTool(tool===t.id&&t.id==='erase'?'select':t.id);if(t.id==='erase'){onCancelAim?.();setHover(null);}}}>
-    <t.icon size={18}/>
-   </button>
-  ))}
-  {visibleGM && viewMode === '2d' && (
-   <button aria-label="Убрать последний рисунок" title="Убрать последний рисунок" onClick={() => void command({type: 'drawing.undo'})}>
-    <Undo2 size={18}/>
-   </button>
-  )}
- </div>
+ <div className="map-tools" role="group" aria-label="Инструменты карты">{navigation.map(toolButton)}</div>
+ {visibleGM&&viewMode==='2d'&&<div className="drawing-tools" role="group" aria-label="Рисование и туман">
+  {DRAWING.map(toolButton)}
+  <button aria-label="Убрать последний рисунок" title="Убрать последний рисунок" onClick={()=>void command({type:'drawing.undo'})}>
+   <Undo2 size={18}/>
+  </button>
+ </div>}
  {visibleGM&&!aiming&&tool==='erase'&&<section className="drawing-eraser" aria-label="Области и туман на карте">
   <strong>Области и туман</strong>
   <p>{viewMode==='2d'?'Нажмите на область на карте или удалите её из списка.':'Выберите область для удаления.'}</p>

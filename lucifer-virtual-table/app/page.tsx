@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
-import {ArrowRight, LogIn, Play, Plus} from 'lucide-react';
+import {ArrowRight, LogIn, Play, Plus, Ticket} from 'lucide-react';
 import Brand from '../components/Brand';
 import {getCurrentUser} from '../lib/server/auth';
 import {invitationPath, worldPath} from '../lib/table-routes';
@@ -12,9 +12,18 @@ const news = [
 ];
 
 export default async function Home({searchParams}: {
-  searchParams: Promise<{invite?: string | string[]; world?: string | string[]; setup?: string | string[]}>;
+  searchParams: Promise<{invite?: string | string[]; world?: string | string[]; setup?: string | string[]; invitation?: string}>;
 }) {
-  const {invite, world, setup} = await searchParams;
+  const {invite, world, setup, invitation} = await searchParams;
+  if (typeof invitation === 'string') {
+    const input = invitation.trim();
+    let token = input;
+    if (input.includes('?')) {
+      const query = input.slice(input.indexOf('?') + 1).split('#')[0];
+      token = new URLSearchParams(query).get('invite') ?? '';
+    }
+    redirect(invitationPath(/^[a-z\d-]{32,100}$/i.test(token) ? token : ''));
+  }
   if (typeof invite === 'string') redirect(invitationPath(invite));
   if (typeof world === 'string' && world) redirect(worldPath(world));
   if (setup === '1') redirect('/table?setup=1');
@@ -29,6 +38,13 @@ export default async function Home({searchParams}: {
           <Link href="/table?demo=1">Демо</Link>
           <a href="#news">Новости</a>
         </nav>
+        <form className="home-join" action="/">
+          <label>
+            <Ticket size={18} aria-hidden="true"/>
+            <input aria-label="Присоединиться к игре" name="invitation" placeholder="Ссылка или код приглашения" required maxLength={1024} autoComplete="off"/>
+          </label>
+          <button className="secondary" aria-label="Войти по приглашению" title="Войти по приглашению"><ArrowRight size={19}/></button>
+        </form>
         <Link className="home-account" href={account}><LogIn size={17}/>{user ? 'Мои кампании' : 'Войти'}</Link>
       </header>
       <main>

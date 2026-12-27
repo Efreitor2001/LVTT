@@ -22,18 +22,20 @@ import {applyCheckCommand,visibleChecks} from './checks';
 import {mapDocumentSchema} from './map-document';
 import {fitSceneTokens,rescaleSceneDistances,sceneWithMap} from './scene-map';
 import {z} from 'zod';
+import {combatRulesSchema} from './validation';
 import type { WorldState, Command, Member, Token } from './types';
 import { stateSchema, tokenSchema, sceneSchema, journalSchema, macroSchema, systemSchema, floorMetadataSchema, floorLinkSchema, floorZoneSchema, groundFloorSchema } from './validation';
 import {GameError} from './errors';
 export {GameError} from './errors';
-import {movementCost,movementLeft,movementProblem,movementTurn} from './movement';
+import {approachesFear,movementCost,movementLeft,movementProblem,movementTurn} from './movement';
 import {floorMap,floorMapFields,floorOf,groundFloor,hasFloor,inFloorBounds,linkEnds} from './floors';
 import {isProne} from './vitality';
 import {sightDistance,visibleOnMap,visionSources} from './vision';
-import {resolveShield,environmentalDamage,executeBattle,nextTurn,performBasicAction,removeCombatant} from './battle';
+import {resolveShield,environmentalDamage,executeBattle,nextTurn,performBasicAction,removeCombatant,resolveZonePulses,moveMoonbeam,resolveLair,readySpell,resolveResistance} from './battle';
 import {setExhaustion,prone,deathSaves,healToken,incapacitated,clearConcentration} from './vitality';
 import {assetPathPattern,isBuiltInSound} from './assets';
 import {studySpells} from './spell-study';
+import {conditionKey} from './srd-ru';
 import {macrosForToken,maxMacros} from './macros';
 export function applyCommand(original:WorldState,command:Command,member:Member):WorldState {
  const state=structuredClone(original), gm=member.role==='gm';
@@ -52,6 +54,12 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   return stateSchema.parse(state);
  }
  if(state.groups&&['region.enter','region.leave','region.travel','region.example','scene.delete'].includes(command.type))throw new GameError('Сначала верните героев в основную группу');
+ if(state.combat.lair?.window&&(command.type.startsWith('combat.')||!gm&&['move','token.altitude','floor.travel','item.use'].includes(command.type))
+    &&!['combat.lair','combat.undo','combat.reveal','combat.stop'].includes(command.type))
+  throw new GameError('Сначала разрешите действие логова',409);
+ if(state.combat.legendary?.window&&(command.type.startsWith('combat.')||!gm&&['move','token.altitude','floor.travel','item.use'].includes(command.type))
+    &&!['combat.act','combat.release-spell','combat.next','combat.shield','combat.resistance','combat.undo','combat.reveal','combat.stop'].includes(command.type))
+  throw new GameError('Ведущий завершает окно легендарных действий',409);
  if(state.interrupt&&!['combat.react','combat.shield','combat.undo','import','pause','ambience','time.set'].includes(command.type)
     &&!command.type.startsWith('check.')&&!command.type.startsWith('journal.'))
   throw new GameError('Сначала разрешите реакцию',409);
@@ -62,7 +70,15 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
  if(state.shieldPrompt&&!['combat.shield','combat.undo','combat.stop','import','pause','ambience','time.set'].includes(command.type)
     &&!command.type.startsWith('check.')&&!command.type.startsWith('journal.'))
   throw new GameError('Сначала разрешите реакцию «Щит»',409);
+ if(state.resistancePrompt&&!['combat.resistance','combat.undo','import','pause','ambience','time.set'].includes(command.type)
+    &&!command.type.startsWith('check.')&&!command.type.startsWith('journal.'))throw new GameError('Ведущий разрешает легендарное сопротивление',409);
  switch(command.type){
+ case 'rules.combat':{
+  mustGM();
+  if(state.system.id!=='d20')throw new GameError('Настройки доступны в кампании D&D 5e');
+  state.combatRules={...state.combatRules,...combatRulesSchema.parse(command.rules)};
+  break;
+ }
  case 'ruling.propose':case 'ruling.apply':case 'ruling.undo':case 'ruling.remove':case 'ruling.endSession':
   applyRuling(state,command,member);break;
  case 'check.request':case 'check.roll':case 'check.close':case 'check.reveal':case 'check.verdict':case 'check.adjust':
@@ -114,10 +130,11 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   if(!link||!ends||token!.altitude||!inFloorBounds(root,ends.end))throw new GameError('Переход недоступен',409);
   const current=floorMap(root,ends.start.floorId);
   if(Math.hypot(token!.x-ends.start.x,token!.y-ends.start.y)>current.gridSize*.65)throw new GameError('Подойдите ближе ко входу в переход');
-  const problem=movementProblem({scene:current,token,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id},ends.start,[]);
+  const problem=movementProblem({scene:current,location:root,token,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id,zoneTriggers:state.combatRules?.zoneTriggers},ends.start,[]);
   if(problem)throw new GameError(problem.message,problem.status);
+  if(!gm&&state.system.id==='d20'&&approachesFear(root,token!,[ends.start,ends.end]))throw new GameError('Переход приближает к источнику страха',403);
   if(!gm&&state.combat.active){
-   const cost=movementCost(current,token!,ends.start,[],state.system.id==='d20')+link.cost*(state.system.id==='d20'&&isProne(token!)?2:1);
+   const cost=movementCost(current,token!,ends.start,[],state.system.id==='d20',state.combatRules?.zoneTriggers===false?undefined:root)+link.cost*(state.system.id==='d20'&&isProne(token!)?2:1);
    if(cost>movementLeft(state,token!)+.001)throw new GameError('Недостаточно движения для перехода',403);
    state.combat.movement={...state.combat.movement,[token!.id]:(state.combat.movement?.[token!.id]??0)+cost};
   }
@@ -146,6 +163,7 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   const current=floorMap(root,floorOf(token!));
   const altitude=tokenSchema.shape.altitude.unwrap().parse(command.altitude);
   if(!gm&&!token!.canFly)throw new GameError('Персонажу недоступен полёт',403);
+  if(!gm&&state.system.id==='d20'&&approachesFear(root,token!,[{...token!,altitude}]))throw new GameError('Полёт приближает к источнику страха',403);
   const problem=movementProblem({scene:current,token,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id},token!,[]);
   if(problem)throw new GameError(problem.message,problem.status);
   if(!spatialClear(root,token!,{...token!,altitude},'movement',false))throw new GameError('Над персонажем перекрытие');
@@ -162,19 +180,25 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   if(command.floorId!==undefined&&moveFloor!==floorId||command.gestureId!==undefined&&command.floorId===undefined&&moveFloor!==groundFloor)throw new GameError('Этаж персонажа изменился',409);
   const moveScene=floorMap(root,moveFloor);
   const point=tokenSchema.pick({x:true,y:true}),to=point.parse(command),path=point.array().max(200).parse(command.path??[]);
-  const problem=movementProblem({scene:moveScene,location:root,token,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id},to,path);
+  const spellScene=state.combatRules?.zoneTriggers===false?undefined:root;
+  const problem=movementProblem({scene:moveScene,location:root,token,gm,userId:member.userId,paused:state.paused,combat:state.combat,systemId:state.system.id,zoneTriggers:state.combatRules?.zoneTriggers},to,path);
   if(problem)throw new GameError(problem.message,problem.status);
   if(!gm&&command.origin!==undefined){
    const origin=point.parse(command.origin);
    if(origin.x!==token!.x||origin.y!==token!.y)throw new GameError('Положение токена изменилось. Начните перемещение заново.',409);
   }
   if(!gm&&command.turn!==undefined&&command.turn!==movementTurn(state.combat))throw new GameError('Ход изменился. Начните перемещение заново.',409);
-  if(state.combat.active&&(!gm||command.voluntary===true)){
-   const cost=movementCost(moveScene,token!,to,path,state.system.id==='d20');
-   if(startTravel(state,token!,[...path,to],cost))break;
-   state.combat.movement={...state.combat.movement,[token!.id]:(state.combat.movement?.[token!.id]??0)+cost};
+  const counted=state.combat.active&&(!gm||command.voluntary===true);
+  const wholeCost=counted?movementCost(moveScene,token!,to,path,state.system.id==='d20',spellScene):0;
+  if(counted&&startTravel(state,token!,[...path,to],wholeCost,resolveZonePulses))break;
+  const start={...token!};
+  Object.assign(token!,to);
+  const stopped=resolveZonePulses(state,token!,[start,...path.map(p=>({...start,...p})),token!]);
+  if(counted){
+   const cost=stopped?movementCost(moveScene,start,token!,stopped,state.system.id==='d20',spellScene):wholeCost;
+   (state.combat.movement??={})[token!.id]=(state.combat.movement?.[token!.id]??0)+cost;
   }
-  Object.assign(token!,to);break;
+  break;
  }
  case 'hero.prepare':
   ownToken();
@@ -276,6 +300,10 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   const {hp,...other}=patch, actor=token!;
   const wasDead=deathSaves(actor)?.status==='dead';
   Object.assign(actor,other);
+  if(other.conditions&&actor.statusEffects){
+   const conditions=new Set(actor.conditions.map(conditionKey));
+   actor.statusEffects=actor.statusEffects.filter(effect=>conditions.has(conditionKey(effect.condition)));
+  }
   const desired=hp??Math.min(actor.hp,actor.maxHp);
   if(desired<actor.hp)environmentalDamage(state,actor,actor.hp-desired,{ignoreTemporary:true,privateTo:actor.ownerId??'gm'});
   else if(desired>actor.hp){
@@ -304,6 +332,7 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
  }
  case 'token.delete': {
   mustGM();
+  if(token?.concentration)clearConcentration(root,token);
   root.tokens=root.tokens.filter(t=>t.id!==command.id);
   removeCombatant(state,String(command.id));
   const region=state.region,inside=region?.inside;
@@ -386,11 +415,7 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   break;
  }
  case 'combat.start':
-  mustGM();beginEncounter(state,root,command.rollInitiative===true);
-  if(state.system.id==='d20'&&Array.isArray(command.surprised)){
-   const surprised=state.combat.order.filter(id=>(command.surprised as unknown[]).includes(id));
-   if(surprised.length)state.combat.tactics={surprised};
-  }
+  mustGM();beginEncounter(state,root,command.rollInitiative===true,Array.isArray(command.surprised)?command.surprised.filter(id=>typeof id==='string'):undefined);
   break;
  case 'combat.undo':{
   mustGM();
@@ -399,22 +424,70 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   if(!undo||undo.sceneId!==root.id)throw new GameError('Это действие уже нельзя отменить',409);
   delete state.shieldPrompt;
   delete state.interrupt;
+  delete state.resistancePrompt;
   root.tokens=undo.tokens;
   state.combat=undo.combat;
   delete state.combatUndo;
   break;
  }
  case 'combat.next':mustGM();if(!state.combat.active||!state.combat.order.length)throw new GameError('Бой не начат');nextTurn(state);break;
+ case 'combat.initiative':{
+  mustGM();ownToken();
+  const combat=state.combat,at=combat.order.indexOf(token!.id),current=combat.order[combat.turn];
+  if(!combat.active||at<0)throw new GameError('Персонаж не участвует в бою');
+  if(command.value!==undefined){
+   token!.initiative=z.number().int().min(-100).max(1000).parse(command.value);
+   const scores=new Map(root.tokens.map(t=>[t.id,t.initiative]));
+   combat.order.sort((a,b)=>(scores.get(b)??0)-(scores.get(a)??0));
+  }else{
+   const delta=z.union([z.literal(-1),z.literal(1)]).parse(command.delta),to=at+delta;
+   if(to<0||to>=combat.order.length)throw new GameError('Участник уже на краю очереди');
+   combat.order.splice(at,1);
+   combat.order.splice(to,0,token!.id);
+  }
+  combat.turn=combat.order.indexOf(current);
+  break;
+ }
  case 'combat.tactic':tactic(state,member,command);break;
+ case 'combat.lair':mustGM();resolveLair(state,command);break;
+ case 'combat.moonbeam':moveMoonbeam(state,member,command);break;
+ case 'combat.zone':{
+  mustGM();ownToken();
+  const zone=token!.spellZone,pulse=zone?.pulse;
+  if(state.system.id!=='d20'||!token!.concentration||zone?.id!==command.zoneId||!pulse)throw new GameError('Зона уже недоступна',409);
+  const patch=z.object({disabled:z.boolean(),dc:z.number().int().min(1).max(1000).optional(),
+   damage:z.number().int().min(0).max(1000000).nullable(),exempt:z.string().min(1).max(100).array().max(200).optional()}).strict().parse(command.patch);
+  pulse.disabled=patch.disabled;
+  pulse.damage=patch.damage??undefined;
+  if(patch.dc!==undefined)pulse.dc=patch.dc;
+  if(token!.concentration==='spell:spirit-guardians'&&patch.exempt){
+   const participants=new Set(root.tokens.map(target=>target.id));
+   pulse.exempt=[...new Set(patch.exempt.filter(id=>participants.has(id)))];
+  }
+  break;
+ }
+ case 'combat.effect.remove':{
+  mustGM();ownToken();
+  const effects=token!.timedEffects??[];
+  if(!effects.some(effect=>effect.id===command.effectId))throw new GameError('Эффект уже снят',409);
+  token!.timedEffects=effects.filter(effect=>effect.id!==command.effectId);
+  break;
+ }
  case 'combat.feature':applyClassAction(state,member,command);break;
- case 'combat.shield':resolveShield(state,member,command);afterDefense(state);break;
+ case 'combat.shield':resolveShield(state,member,command);afterDefense(state,resolveZonePulses);break;
+ case 'combat.resistance':mustGM();resolveResistance(state,command);break;
  case 'combat.react':{
   const referee:Member={role:'gm',userId:'gm',name:'Мастер'};
   answerReaction(state,member,command,
-   (action,params)=>executeBattle(state,referee,{type:'combat.act',...params,resolvedAction:action,override:true},undefined,true),
-   (action,params)=>executeBattle(state,referee,{type:'combat.act',...params,resolvedAction:action}));
+   (action,params)=>{
+    if(params.prepareText)readySpell(state,referee,{type:'combat.prepare-spell',...params,resolvedAction:action},true);
+    else executeBattle(state,referee,{type:'combat.act',...params,resolvedAction:action,override:true},undefined,true);
+   },
+   (action,params)=>executeBattle(state,referee,{type:'combat.act',...params,resolvedAction:action}),resolveZonePulses);
   break;
  }
+ case 'combat.prepare-spell':readySpell(state,member,command);break;
+ case 'combat.release-spell':executeBattle(state,member,command);break;
  case 'combat.act':
   if((command.resolvedAction as {id?:string})?.id==='spell:counterspell'&&!(gm&&command.override===true))throw new GameError('Контрзаклинание применяется в ответ на заклинание');
   if((command.resolvedAction as {id?:string})?.id==='spell:shield'&&!(gm&&command.override===true))throw new GameError('Щит применяется в ответ на попадание');
@@ -427,9 +500,12 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   for(const t of root.tokens)if(state.combat.tactics?.grapples?.[t.id])t.conditions=t.conditions.filter(c=>c!=='Схвачен');
   state.combat={active:false,round:1,turn:0,order:[],effects:state.combat.effects};
   for(const actor of root.tokens){
+   if(actor.readiedSpell)clearConcentration(root,actor);
+   if(actor.timedEffects)actor.timedEffects=actor.timedEffects.filter(effect=>!effect.expires);
    delete actor.lastStrike;delete actor.reckless;delete actor.flurry;delete actor.rage;delete actor.sneakUsed;
    if(actor.stunnedBy){delete actor.stunnedBy;actor.conditions=actor.conditions.filter(c=>c!=='Ошеломлён');}
    actor.shieldUntilTurn=false;
+   delete actor.shieldLevel;
    actor.conditions=actor.conditions.filter(condition=>condition!=='Уклонение');
   }
   break;
@@ -502,13 +578,21 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
  case 'import':mustGM();return stateSchema.parse(command.state);
  default:throw new GameError('Неизвестная команда');
  }
+ if(state.combat.active&&['combat.tactic','floor.travel','token.altitude','token.fall'].includes(command.type)){
+  const before=original.scenes.find(s=>s.id===root.id)?.tokens??[];
+  for(const moved of root.tokens){
+   const from=before.find(t=>t.id===moved.id);
+   if(from&&(from.x!==moved.x||from.y!==moved.y||from.altitude!==moved.altitude||floorOf(from)!==floorOf(moved)))
+    resolveZonePulses(state,moved,[from,moved]);
+  }
+ }
  if((command.type.startsWith('combat.')||command.type==='token.damage'||command.type==='token.fall')&&!['combat.shield','combat.react','combat.reveal','combat.undo'].includes(command.type)&&command.audience&&command.audience!=='all'){
   const audience=String(command.audience);
   if(!gm&&audience!=='blind'&&audience!=='gm')throw new GameError('Выберите доступную видимость',403);
   if(state.interrupt?.cast)state.interrupt.cast.privateTo=audience==='blind'?'gm':audience==='gm'&&!gm?member.userId:audience;
   const effects=[...state.combat.effects??[]];
   if(state.shieldPrompt?.pending)effects.push(state.shieldPrompt.pending.effect);
-  for(const effect of effects)if(!original.combat.effects?.some(e=>e.id===effect.id)){
+  for(const effect of effects)if(effect.kind!=='zone'&&!effect.privateTo&&!original.combat.effects?.some(e=>e.id===effect.id)){
    effect.privateTo=audience==='blind'?'gm':audience==='gm'&&!gm?member.userId:audience;
   }
  }
@@ -566,13 +650,17 @@ export function playerView(state:WorldState,userId:string):WorldState {
  view.rulings=visibleRulings(state,userId);
  view.checks=visibleChecks(view.checks,userId);
  delete view.combatUndo;
+ delete view.resistancePrompt;
+ delete view.combat.legendary;
+ delete view.combat.lair;
  if(view.region)view.region=visibleRegion(state,userId);
  view.journal=view.journal.filter(n=>n.public||n.recipientId===userId);
  for(const note of view.journal){delete note.marker;delete note.related;}
- view.scenes=view.scenes.filter(s=>s.id===view.activeScene).map(s=>({...s,floorZones:s.floorZones?.filter(z=>z.active),tokens:s.tokens.filter(t=>!t.hidden&&!t.reserve&&(t.ownerId===userId||tokenVisible(t,state,userId))).map(t=>({...t,notes:'',expended:t.ownerId===userId?t.expended:undefined,recoveryWait:t.ownerId===userId?t.recoveryWait:undefined,armor:t.ownerId===userId?t.armor:armorClass(t),inventory:t.ownerId===userId?t.inventory:undefined,lastRecovery:t.ownerId===userId?t.lastRecovery:undefined,attributes:t.ownerId===userId?t.attributes:{},macros:t.ownerId===userId?t.macros:undefined}))}));
+ view.scenes=view.scenes.filter(s=>s.id===view.activeScene).map(s=>({...s,floorZones:s.floorZones?.filter(z=>z.active),tokens:s.tokens.filter(t=>!t.hidden&&!t.reserve&&(t.ownerId===userId||tokenVisible(t,state,userId))).map(t=>({...t,notes:'',expended:t.ownerId===userId?t.expended:undefined,recoveryWait:t.ownerId===userId?t.recoveryWait:undefined,armor:t.ownerId===userId?t.armor:armorClass(t,false),inventory:t.ownerId===userId?t.inventory:undefined,lastRecovery:t.ownerId===userId?t.lastRecovery:undefined,attributes:t.ownerId===userId?t.attributes:{},macros:t.ownerId===userId?t.macros:undefined}))}));
  for(const scene of view.scenes){
   if(scene.floorZones)scene.floorZones=scene.floorZones.filter(z=>!z.temporary||scene.tokens.some(t=>t.id===z.source));
   for(const hero of scene.tokens){
+   if(hero.ownerId!==userId)delete hero.customPowers;
    if(hero.ownerId!==userId){delete hero.classSpells;delete hero.preparedClasses;delete hero.spentDiceByClass;delete hero.favored;delete hero.invocations;delete hero.boon;delete hero.spellZone;delete hero.magicDuration;delete hero.mark;delete hero.summonedBy;delete hero.summonSpell;delete hero.lastStrike;delete hero.stunnedBy;delete hero.purse;delete hero.origin;delete hero.scores;delete hero.baseScores;delete hero.spellbook;delete hero.xp;}
    if(hero.ownerId!==userId&&hero.faction==='hostile'){
     const config=scene.privateStats;
@@ -580,11 +668,25 @@ export function playerView(state:WorldState,userId:string):WorldState {
     if(config?.hp){hero.hp=hero.hp>0?1:0;hero.maxHp=1;delete hero.tempHp;delete hero.wildShape;delete hero.restedMaxHp;}
     if(config?.armor)hero.armor=0;
     if(config?.abilities){
-     for(const key of ['abilities','spellSlots','maxSpellSlots','damage','attackBonus','attackRange','saves','traits','resistances','immunities','vulnerabilities','naturalAttack','saveDC','spellAttackBonus','monsterId','alwaysPrepared'] as const)delete hero[key];
+     for(const key of ['abilities','spellSlots','maxSpellSlots','damage','attackBonus','attackRange','saves','traits','resistances','immunities','vulnerabilities','naturalAttack','saveDC','spellAttackBonus','monsterId','alwaysPrepared','legendaryResistance','magicResistance'] as const)delete hero[key];
     }
    }
    hero.inventory?.forEach(itemView);
   }
+  const visibleIds=new Set(scene.tokens.map(token=>token.id));
+  for(const token of scene.tokens){
+   if(token.spellZone)delete token.spellZone.pulse;
+   delete token.legendaryMax;
+   if(token.readiedSpell&&token.ownerId!==userId){delete token.readiedSpell;token.concentration='ready';}
+   if(token.timedEffects){
+    token.timedEffects=token.timedEffects.filter(effect=>!effect.privateTo||effect.privateTo===userId).map(effect=>({...effect,
+     sourceId:visibleIds.has(effect.sourceId)?effect.sourceId:'hidden',expires:undefined}));
+   }
+   if(token.statusEffects)token.statusEffects=token.statusEffects.map(effect=>({...effect,saveDC:undefined,
+    sourceId:visibleIds.has(effect.sourceId)?effect.sourceId:'hidden'}));
+  }
+  delete scene.lair;
+  delete scene.alarm;
   for(const floor of [scene,...(scene.floors??[])])floor.explored=personalExploration(floor,userId);
  }
  if(view.combat.tactics){
@@ -592,6 +694,7 @@ export function playerView(state:WorldState,userId:string):WorldState {
   const own=(id:string)=>visible.some(t=>t.id===id&&t.ownerId===userId);
   const seen=(id:string)=>visible.some(t=>t.id===id);
   for(const id of Object.keys(tactics.ready??{}))if(!own(id))delete tactics.ready![id];
+  for(const id of Object.keys(tactics.readyWeapon??{}))if(!own(id))delete tactics.readyWeapon![id];
   for(const id of Object.keys(tactics.hidden??{}))if(!own(id))delete tactics.hidden![id];
   if(tactics.surprised)tactics.surprised=tactics.surprised.filter(seen);
   if(tactics.weaponUsed&&!seen(tactics.weaponUsed))delete tactics.weaponUsed;
@@ -599,10 +702,19 @@ export function playerView(state:WorldState,userId:string):WorldState {
   for(const map of [tactics.cover,tactics.help,tactics.grapples])for(const [id,value] of Object.entries(map??{}))
    if(!seen(id)||typeof value==='string'&&!seen(value))delete map![id];
  }
- view.combat.currentTokenId=view.scenes[0].tokens.some(t=>t.id===state.combat.order[state.combat.turn])?state.combat.order[state.combat.turn]:null;
+ view.combat.currentTokenId=!state.combat.lair?.window&&!state.combat.legendary?.window&&view.scenes[0].tokens.some(t=>t.id===state.combat.order[state.combat.turn])?state.combat.order[state.combat.turn]:null;
  view.combat.order=view.combat.order.filter(id=>view.scenes[0].tokens.some(t=>t.id===id));
  if(view.combat.deathSavePending!==view.combat.currentTokenId)delete view.combat.deathSavePending;
- if(view.combat.effects)view.combat.effects=view.combat.effects.filter(e=>(!e.privateTo||e.privateTo===userId)&&view.scenes[0].tokens.some(t=>t.id===e.actorId)).map(e=>({...e,targetIds:e.targetIds.filter(id=>view.scenes[0].tokens.some(t=>t.id===id)),results:e.results.filter(r=>view.scenes[0].tokens.some(t=>t.id===r.id))}));
+ if(view.combat.effects){
+  const visibleIds=new Set(view.scenes[0].tokens.map(token=>token.id));
+  view.combat.effects=view.combat.effects.filter(effect=>(!effect.privateTo||effect.privateTo===userId)&&visibleIds.has(effect.actorId)).map(effect=>{
+   const targetIds=effect.targetIds.filter(id=>visibleIds.has(id));
+   const masked=!effect.area&&effect.targetIds.length>0&&!visibleIds.has(effect.targetIds[0]);
+   const visual=effect.visual&&{...effect.visual,routes:effect.visual.routes?.filter(id=>visibleIds.has(id)),
+    toZ:masked?effect.visual.fromZ:effect.visual.toZ};
+   return {...effect,visual,targetIds,to:masked?effect.from:effect.to,results:effect.results.filter(result=>visibleIds.has(result.id))};
+  });
+ }
  view.combat.turn=Math.max(0,view.combat.order.indexOf(state.combat.order[state.combat.turn]));
  return view;
 }

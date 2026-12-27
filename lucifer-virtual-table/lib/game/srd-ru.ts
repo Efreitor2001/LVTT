@@ -7,6 +7,15 @@ export function russianName(kind:string,name:string){
  return table&&Object.hasOwn(table,name)?table[name]:name;
 }
 export const conditionOptions=Object.entries(dictionary.conditions).map(([key,name])=>({id:key.toLowerCase(),name}));
+const foldCondition=(value:string)=>value.trim().toLowerCase().replaceAll('ё','е');
+const conditionIds=new Map(conditionOptions.flatMap(({id,name})=>[[id,id],[foldCondition(name),id]]));
+for(const [label,id] of Object.entries({'ослеплен':'blinded','очарован':'charmed','оглох':'deafened','испуган':'frightened',
+ 'схвачен':'grappled','недееспособен':'incapacitated','невидим':'invisible','парализован':'paralyzed','окаменел':'petrified',
+ 'отравлен':'poisoned','сбит с ног':'prone','лежащий':'prone','лежа':'prone','опутан':'restrained','ошеломлен':'stunned','без сознания':'unconscious'}))conditionIds.set(label,id);
+export function conditionKey(value:string){
+ const label=foldCondition(value);
+ return conditionIds.get(label)??label;
+}
 export const skillsById:Record<string,string>={
  acrobatics:'Акробатика','animal-handling':'Уход за животными',arcana:'Магия',athletics:'Атлетика',
  deception:'Обман',history:'История',insight:'Проницательность',intimidation:'Запугивание',investigation:'Анализ',
