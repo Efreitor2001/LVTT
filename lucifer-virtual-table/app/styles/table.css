@@ -301,6 +301,31 @@
 .table-status .sidebar-audio select { width: clamp(125px,12vw,190px); }
 .sidebar-audio .icon-button { background: var(--surface); border-radius: 8px; }
 .table-status .sidebar-audio .secondary { white-space: nowrap; }
+.table-audio-control { position: relative; }
+.table-volume-panel {
+  position: absolute;
+  z-index: 14;
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+  display: grid;
+  gap: 10px;
+  width: min(234px, calc(100vw - 24px));
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px #0006;
+}
+.table-volume-panel[hidden] { display: none; }
+.table-volume-label { display: grid; gap: 5px; font-size: 12px; }
+.table-volume-label > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.table-volume-label strong { color: var(--action); font-variant-numeric: tabular-nums; }
+.table-volume-label input { width: 100%; margin: 0; min-height: 28px; accent-color: var(--action); cursor: pointer; }
+.table-volume-panel .secondary { width: 100%; }
+
+@media (max-width: 760px) {
+  .table-volume-panel { inset-inline: 0 auto; }
+}
 
 .member-list li {
   display: flex;

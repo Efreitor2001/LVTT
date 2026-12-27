@@ -315,12 +315,16 @@ test('public home and both invitation paths lead to the campaign with synchroniz
   await gmPage.getByLabel('Звук атмосферы').selectOption({label:'Музыка.wav'});
   await expect(playerPage.getByRole('region',{name:'Звук стола'})).toContainText('Музыка.wav');
   await expect(playerPage.locator('html')).toHaveAttribute('data-last-loop-duration','0.5');
-  await playerPage.getByRole('button',{name:'Выключить атмосферу у себя'}).click();
+  await playerPage.getByRole('button',{name:'Настроить громкость'}).click();
+  await playerPage.getByRole('button',{name:'Выключить у себя'}).click();
+  await playerPage.getByRole('slider',{name:'Громкость атмосферы'}).press('Escape');
   await expect(playerPage.getByRole('region',{name:'Звук стола'})).toHaveAttribute('data-audio-playing','false');
   await expect(gmPage.getByRole('region',{name:'Звук стола'})).toHaveAttribute('data-audio-playing','true');
   await playerPage.reload();
   await expect(playerPage.getByRole('region',{name:'Звук стола'})).toContainText('Музыка.wav');
-  await playerPage.getByRole('button',{name:'Включить атмосферу у себя'}).click();
+  await playerPage.getByRole('button',{name:'Настроить громкость'}).click();
+  await playerPage.getByRole('button',{name:'Включить у себя'}).click();
+  await playerPage.getByRole('slider',{name:'Громкость атмосферы'}).press('Escape');
   await expect(playerPage.locator('html')).toHaveAttribute('data-last-loop-duration','0.5');
  }finally{await gm.request.delete('/api/worlds/'+id);await gm.close();await player.close();}
 });

@@ -7,7 +7,7 @@ import {
  ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Dices, Download,
  Eye, EyeOff, Flame, FolderOpen, Grid2X2, Heart, Keyboard, Library, LockKeyhole, LogIn,
  Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pause, PencilRuler, PictureInPicture2, Play, Plus,
- Search, Send, Settings2, Shield, Swords, Upload, UserPlus, Users, Volume2, VolumeX, WifiOff, X,
+ Search, Send, Settings2, Shield, Swords, Upload, UserPlus, Users, WifiOff, X,
 } from 'lucide-react';
 import type { World,GameEvent,RollResult,Command,Token,CustomDie } from '../../lib/game/types';
 import { createSeed } from '../../lib/game/seed';
@@ -46,6 +46,7 @@ import {assetUploads,builtInSounds,isBuiltInSound,type AssetKind,type CampaignSo
 import {uploadCampaignAsset} from '../../lib/client/assets';
 import {responseJson,retryTransfer} from '../../lib/client/http';
 import {useTableAudio} from '../../hooks/use-table-audio';
+import {TableAudioControl} from './TableAudioControl';
 import {useDiceAudio} from '../../hooks/use-dice-audio';
 import {Coins, Hammer, MessagesSquare} from 'lucide-react';
 import {Workshop} from './Workshop';
@@ -724,11 +725,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     <section className="sidebar-section sidebar-audio" aria-labelledby="audio-heading" data-audio-playing={audio.playing}>
      <div className="section-heading">
       <h2 id="audio-heading">Звук стола</h2>
-      <button className="icon-button" data-audio-toggle
-       aria-label={audio.ready&&!audio.muted?'Выключить атмосферу у себя':'Включить атмосферу у себя'}
-       aria-pressed={audio.ready&&!audio.muted} onClick={audio.toggle}>
-       {audio.ready&&!audio.muted?<Volume2 size={18}/>:<VolumeX size={18}/>}
-      </button>
+      <TableAudioControl audio={audio}/>
      </div>
      {gm?<><select aria-label="Звук атмосферы" value={state.ambience} onChange={e=>void command({type:'ambience',value:e.target.value})}>
       {Object.entries(builtInSounds).map(([id,name])=><option value={id} key={id}>{name}</option>)}
