@@ -49,7 +49,6 @@ test('custom audio survives request loss and plays in both browsers',async({brow
  await withRoom(browser,async(gm,player,world)=>{
   const [g,p]=await Promise.all([enter(gm,world),enter(player,world)]),bytes=waveFile();
   await g.getByRole('button',{name:'Настроить громкость'}).click();
-  await g.getByRole('button',{name:'Включить у себя'}).click();
   await g.getByRole('slider',{name:'Громкость атмосферы'}).press('Escape');
   const attempts=new Map<string,number>();
   await g.route('**/api/worlds/'+world+'/upload?*',async route=>{
@@ -67,7 +66,6 @@ test('custom audio survives request loss and plays in both browsers',async({brow
   expect(sounds).toHaveLength(1);
   expect((await (await player.request.get(sounds[0].url)).body()).equals(bytes)).toBe(true);
   await p.getByRole('button',{name:'Настроить громкость'}).click();
-  await p.getByRole('button',{name:'Включить у себя'}).click();
   await p.getByRole('slider',{name:'Громкость атмосферы'}).press('Escape');
   let downloadAttempts=0;
   await p.route('**'+sounds[0].url,async route=>{if(++downloadAttempts===1)await route.abort('connectionreset');else await route.continue();});

@@ -22,10 +22,8 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
   const volumeRef = useRef(100);
   const cached = useRef<{sound: string; buffer: AudioBuffer} | null>(null);
   const [volume, setVolume] = useState(100);
-  const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState('');
-  const [retry, setRetry] = useState(0);
 
   const updateVolume = useCallback((value: number) => {
     if (!Number.isFinite(value)) return;
@@ -48,9 +46,13 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
   useEffect(() => {
     const update = requestAnimationFrame(() => {
       try {
-        setMuted(localStorage.getItem('lvt-ambience-muted') === 'true');
+        const legacyMuted = localStorage.getItem('lvt-ambience-muted') === 'true';
         const saved = localStorage.getItem('lvt-ambience-volume');
-        if (saved?.trim()) updateVolume(Number(saved));
+        if (legacyMuted) {
+          updateVolume(0);
+          localStorage.setItem('lvt-ambience-volume', '0');
+        } else if (saved?.trim()) updateVolume(Number(saved));
+        localStorage.removeItem('lvt-ambience-muted');
       } catch {}
     });
     return () => {
@@ -83,9 +85,9 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
   }, []);
 
   useEffect(() => {
-    if (muted || ready) return;
+    if (ready) return;
     const interact = (event: Event) => {
-      if (event.isTrusted && !(event.target instanceof Element && event.target.closest('[data-audio-toggle]'))) unlock();
+      if (event.isTrusted) unlock();
     };
     window.addEventListener('pointerup', interact, true);
     window.addEventListener('keydown', interact, true);
@@ -95,11 +97,11 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
       window.removeEventListener('keydown', interact, true);
       window.removeEventListener('click', interact, true);
     };
-  }, [muted, ready, unlock]);
+  }, [ready, unlock]);
 
   useEffect(() => {
     const context = contextRef.current, output = outputRef.current;
-    if (!context || !output || muted || !ready || sound === 'none') return;
+    if (!context || !output || !ready || sound === 'none') return;
     const controller = new AbortController(), gain = context.createGain();
     let source: AudioBufferSourceNode | undefined, filter: BiquadFilterNode | undefined;
     async function play(context: AudioContext, output: GainNode) {
@@ -148,22 +150,7 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
       filter?.disconnect();
       gain.disconnect();
     };
-  }, [sound, startedAt, muted, ready, retry, notify]);
+  }, [sound, startedAt, ready, notify]);
 
-  function toggle() {
-    if (!ready || muted) {
-      setMuted(false);
-      try {localStorage.setItem('lvt-ambience-muted', 'false');} catch {}
-      unlock();
-      return;
-    }
-    if (sound !== 'none' && playing !== sound) {
-      setRetry(value => value + 1);
-      return;
-    }
-    setMuted(true);
-    try {localStorage.setItem('lvt-ambience-muted', 'true');} catch {}
-  }
-
-  return {ready, muted, volume, changeVolume, playing: ready && !muted && sound !== 'none' && playing === sound, toggle};
+  return {ready, volume, changeVolume, playing: ready && volume > 0 && sound !== 'none' && playing === sound};
 }

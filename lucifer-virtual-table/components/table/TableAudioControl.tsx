@@ -4,11 +4,10 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {Volume2,VolumeX} from 'lucide-react';
 import type {useTableAudio} from '../../hooks/use-table-audio';
 
-export function TableAudioControl({audio}:{audio:ReturnType<typeof useTableAudio>}) {
+export function TableAudioControl({audio,roomOn,onRoomToggle}:{audio:ReturnType<typeof useTableAudio>;roomOn:boolean;onRoomToggle?:()=>void}) {
  const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
  const panel=useRef<HTMLDivElement>(null);
  const id=useId(),[open,setOpen]=useState(false),[pinned,setPinned]=useState(false);
- const enabled=audio.ready&&!audio.muted;
 
  function close(){
   setPinned(false);
@@ -35,10 +34,10 @@ export function TableAudioControl({audio}:{audio:ReturnType<typeof useTableAudio
     event.preventDefault();event.stopPropagation();close();trigger.current?.focus();
    }
   }}>
-  <button type="button" className="icon-button" data-audio-toggle ref={trigger}
+  <button type="button" className="icon-button" ref={trigger}
    aria-label="Настроить громкость" aria-controls={id} aria-expanded={open}
    onClick={()=>{if(pinned)close();else {setPinned(true);setOpen(true);}}}>
-   {enabled&&audio.volume>0?<Volume2 size={18} aria-hidden="true"/>:<VolumeX size={18} aria-hidden="true"/>}
+   {roomOn&&audio.volume>0?<Volume2 size={18} aria-hidden="true"/>:<VolumeX size={18} aria-hidden="true"/>}
   </button>
   <div ref={panel} className="table-volume-panel" id={id} hidden={!open}>
    <label className="table-volume-label">
@@ -46,9 +45,9 @@ export function TableAudioControl({audio}:{audio:ReturnType<typeof useTableAudio
     <input type="range" min={0} max={100} step={1} value={audio.volume} aria-valuetext={audio.volume+'%'}
      onChange={event=>audio.changeVolume(event.currentTarget.valueAsNumber)}/>
    </label>
-   <button type="button" className="secondary" data-audio-toggle onClick={audio.toggle}>
-    {enabled?'Выключить у себя':'Включить у себя'}
-   </button>
+   {onRoomToggle&&<button type="button" className="secondary" data-room-audio-toggle onClick={onRoomToggle}>
+    {roomOn?'Выключить звук стола':'Включить звук стола'}
+   </button>}
   </div>
  </div>;
 }

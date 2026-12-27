@@ -237,6 +237,12 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
   if(list&&(chatFloating||activityOpen&&tab==='chat'))positionChat(list);
  },[events,state.checks,state.rulings,tab,chatFloating,activityOpen,positionChat]);
  const audio=useTableAudio(state.ambience,state.ambienceStartedAt,notify);
+ const previousAudio=useRef<{worldId:string;sound:string}|null>(null);
+ useEffect(()=>{
+  if(!gm||state.ambience==='none')return;
+  previousAudio.current={worldId:world.id,sound:state.ambience};
+  try{localStorage.setItem('lvt-ambience-last-sound-'+world.id,state.ambience);}catch{}
+ },[gm,world.id,state.ambience]);
  const [tracks,setTracks]=useState<{worldId:string;sounds:CampaignSound[]}|null>(null),[soundProgress,setSoundProgress]=useState<number|null>(null);
  const uploadingSound=soundProgress!==null;
  const sounds=tracks?.worldId===world.id?tracks.sounds:[];
@@ -725,7 +731,13 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     <section className="sidebar-section sidebar-audio" aria-labelledby="audio-heading" data-audio-playing={audio.playing}>
      <div className="section-heading">
       <h2 id="audio-heading">Звук стола</h2>
-      <TableAudioControl audio={audio}/>
+      <TableAudioControl audio={audio} roomOn={state.ambience!=='none'} onRoomToggle={gm?()=>{
+       if(state.ambience!=='none'){void command({type:'ambience',value:'none'});return;}
+       let previous=previousAudio.current?.worldId===world.id?previousAudio.current.sound:undefined;
+       if(!previous)try{previous=localStorage.getItem('lvt-ambience-last-sound-'+world.id)??undefined;}catch{}
+       const sound=previous&&previous!=='none'&&(isBuiltInSound(previous)||sounds.some(track=>track.url===previous))?previous:'rain';
+       void command({type:'ambience',value:sound});
+      }:undefined}/>
      </div>
      {gm?<><select aria-label="Звук атмосферы" value={state.ambience} onChange={e=>void command({type:'ambience',value:e.target.value})}>
       {Object.entries(builtInSounds).map(([id,name])=><option value={id} key={id}>{name}</option>)}
@@ -737,7 +749,6 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        const file=e.target.files?.[0];e.target.value='';if(file)void addSound(file);
       }}/></label>}
      </>:<p className="muted">{soundName}</p>}
-     {state.ambience!=='none'&&!audio.ready&&!audio.muted&&<button className="secondary sound-unlock" onClick={audio.toggle}>Включить звук</button>}
     </section>
    </footer>
 

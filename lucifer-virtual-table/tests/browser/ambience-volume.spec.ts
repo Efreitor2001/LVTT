@@ -43,7 +43,9 @@ test('players can adjust ambience independently without restarting playback',asy
   await knob.hover();
   const slider=guest.getByRole('slider',{name:'Громкость атмосферы'});
   await expect(slider).toHaveValue('100');
-  await guest.getByRole('button',{name:'Включить у себя'}).click();
+  await expect(guest.locator('[data-room-audio-toggle]')).toHaveCount(0);
+  await expect(guest.getByLabel('Звук атмосферы',{exact:true})).toHaveCount(0);
+  await knob.click();
   await expect(guest.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','true');
   const readAudio=()=>guest.evaluate(()=>(window as unknown as Window&{testAmbience:{sources:number;gain:number}}).testAmbience);
   const starts=(await readAudio()).sources;
@@ -51,8 +53,23 @@ test('players can adjust ambience independently without restarting playback',asy
 
   await slider.fill('35');
   await expect.poll(readAudio).toEqual({sources:starts,gain:.35});
-  await host.getByRole('button',{name:'Настроить громкость'}).hover();
+  await host.getByRole('button',{name:'Настроить громкость'}).click();
   await expect(host.getByRole('slider',{name:'Громкость атмосферы'})).toHaveValue('100');
+  await expect(host.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','true');
+  await slider.fill('0');
+  await expect.poll(readAudio).toEqual({sources:starts,gain:0});
+  await expect(guest.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','false');
+  await expect(host.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','true');
+  await slider.fill('35');
+  await expect.poll(readAudio).toEqual({sources:starts,gain:.35});
+  await host.getByRole('button',{name:'Выключить звук стола'}).click();
+  await expect(guest.locator('.sidebar-audio')).toContainText('Без звука');
+  await expect(guest.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','false');
+  await expect(host.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','false');
+  await host.getByRole('button',{name:'Включить звук стола'}).click();
+  await expect(guest.locator('.sidebar-audio')).toContainText('Дождь');
+  await expect(guest.locator('.sidebar-audio')).toHaveAttribute('data-audio-playing','true');
+  await expect(slider).toHaveValue('35');
   await slider.press('Escape');
   await expect(slider).toBeHidden();
   await guest.reload();
