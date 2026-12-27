@@ -24,7 +24,7 @@ const manifestSchema=z.object({
  })).max(maxFiles),
  events:z.array(z.object({
   name:title,kind:z.enum(['chat','roll','system']),visibility:z.enum(['all','gm']),createdAt:timestamp,
-  data:z.object({recipientName:title.optional(),blind:z.boolean().optional(),revealed:z.boolean().optional(),text:z.string().max(4000).optional(),label:z.string().max(240).optional(),roll:rollSchema.optional()}),
+  data:z.object({actorTokenId:z.string().max(100).optional(),sceneId:z.string().max(100).optional(),recipientName:title.optional(),blind:z.boolean().optional(),revealed:z.boolean().optional(),text:z.string().max(4000).optional(),label:z.string().max(240).optional(),roll:rollSchema.optional()}),
  }).refine(e=>e.kind==='roll'?!!e.data.roll:e.data.text!==undefined)),
 });
 

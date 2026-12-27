@@ -46,6 +46,7 @@ import {assetUploads,builtInSounds,isBuiltInSound,type AssetKind,type CampaignSo
 import {uploadCampaignAsset} from '../../lib/client/assets';
 import {responseJson,retryTransfer} from '../../lib/client/http';
 import {useTableAudio} from '../../hooks/use-table-audio';
+import {chatActorForSender,chatAvatarForEvent} from '../../lib/game/chat-avatar';
 import {TableAudioControl} from './TableAudioControl';
 import {useDiceAudio} from '../../hooks/use-dice-audio';
 import {Coins, Hammer, MessagesSquare} from 'lucide-react';
@@ -314,13 +315,15 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  async function addEvent(kind:'roll'|'chat'|'ping'|'reveal',data:Record<string,unknown>,target='all'){
   try{
    const id=crypto.randomUUID(),access=audienceData(target);
+   const actor=kind==='chat'||kind==='roll'?chatActorForSender(state,uid,gm,token?.id,scene.id):undefined;
+   const identity=actor?{actorTokenId:actor.token.id,sceneId:actor.sceneId}:{};
    let event:GameEvent;
    if(isDemo){
     const source=events.find(e=>e.id===data.sourceId);
     const payload=kind==='reveal'?{roll:source?.data.roll,revealed:true}:kind==='roll'?{label:typeof data.label==='string'?data.label:undefined,roll:rollDice(String(data.formula),state.system.dice,state.system.cancellations)}:kind==='chat'?{text:String(data.text)}:data;
-    event={id,userId:uid,name:user?.name??'Ведущий',kind:kind==='reveal'?'roll':kind,visibility:access.visibility,data:payload,createdAt:Date.now()};
+    event={id,userId:uid,name:user?.name??'Ведущий',kind:kind==='reveal'?'roll':kind,visibility:access.visibility,data:{...payload,...identity},createdAt:Date.now()};
    }else{
-    const result=await post('/api/worlds/'+world.id+'/events',{id,kind,...data,...access});
+    const result=await post('/api/worlds/'+world.id+'/events',{id,kind,...data,...identity,...access});
     event=result.event;if(!event||worldRef.current.id!==world.id)return;
    }
    incoming.current.ids.add(id);
@@ -434,10 +437,10 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        world={world} pending={pending} command={command} highlighted={item.check.id===waitingCheck?.id}/>;
       const {event}=item;
       const personal=event.visibility==='gm',peer=gm?(event.data.recipientId??(event.userId!==uid?event.userId:'gm')):'gm';
-      const recipient=event.data.recipientName;
+      const recipient=event.data.recipientName,avatar=chatAvatarForEvent(state,event);
       return <div className={'event'+(personal?' event-private':'')} key={event.id}>
        <div className="event-meta">
-        <span className="event-avatar">{event.kind === 'roll' ? <Dices size={15}/> : event.name.slice(0, 1)}</span>
+        <span className="event-avatar">{avatar?<Portrait token={avatar} size={25}/>:event.kind === 'roll' ? <Dices size={15}/> : event.name.slice(0, 1)}</span>
         <strong>{event.data.archived ? event.name+' · архив' : event.name === user?.name ? 'Вы' : event.name}</strong>
         {event.visibility === 'gm' && <LockKeyhole size={12} aria-label="Приватно"/>}
         <time>{new Date(event.createdAt).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}</time>

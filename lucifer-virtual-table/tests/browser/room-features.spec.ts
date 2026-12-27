@@ -436,3 +436,43 @@ test('erase one fog mark and save personal maps, light settings, portraits and G
   await request;
  }finally{await context.request.delete(url);await context.close();}
 });
+
+test('chat messages display the selected character token portrait for other members',async({browser,baseURL})=>{
+ const gm=await browser.newContext({baseURL}),player=await browser.newContext({baseURL});
+ let id='';
+ try{
+  await register(gm,'Ведущий аватаров');await register(player,'Игрок аватаров');
+  id=await campaign(gm);const path='/api/worlds/'+id;
+  const invitation=await gm.request.post(path+'/invite',{data:{}});
+  expect((await player.request.post('/api/join',{data:{token:(await invitation.json()).token}})).ok()).toBeTruthy();
+  for(const tokenId of ['aelin','thor']){
+   const room=await (await gm.request.get(path)).json() as World;
+   const ownerId=room.members.find(member=>member.name==='Игрок аватаров')!.userId;
+   expect((await gm.request.post(path+'/command',{data:{version:room.version,command:{type:'token.update',id:tokenId,patch:{ownerId}}}})).ok()).toBeTruthy();
+  }
+  const host=await gm.newPage(),guest=await player.newPage();
+  for(const page of [host,guest]){
+   await page.goto('/table?world='+id);
+   await expect(page.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:20000});
+   await page.locator('#activity-tab-chat').click();
+  }
+  for(const [tokenId,message] of [['aelin','Первый персонаж'],['thor','Второй персонаж']]){
+   const token=guest.locator('[data-token="'+tokenId+'"]').first();
+   const source=await token.locator('image').getAttribute('href');
+   expect(source).toBeTruthy();
+   await token.click();
+   await guest.getByLabel('Сообщение в чат').fill(message);
+   await guest.getByRole('button',{name:'Отправить сообщение'}).click();
+   const event=host.locator('.event').filter({hasText:message});
+   await expect(event.locator('.event-avatar img')).toHaveAttribute('src',source!);
+  }
+  // Old message must retain the first portrait after selection of the second.
+  const first=host.locator('.event').filter({hasText:'Первый персонаж'}).locator('.event-avatar img');
+  const second=host.locator('.event').filter({hasText:'Второй персонаж'}).locator('.event-avatar img');
+  expect(await first.getAttribute('src')).not.toBe(await second.getAttribute('src'));
+  await host.reload();
+  await expect(host.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:20000});
+  await host.locator('#activity-tab-chat').click();
+  await expect(first).toBeVisible();await expect(second).toBeVisible();
+ }finally{if(id)await gm.request.delete('/api/worlds/'+id);await gm.close();await player.close();}
+});

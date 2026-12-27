@@ -7,11 +7,12 @@ import {rollDice} from '../game/dice';
 import {GameError} from '../game/errors';
 import {maxMapSide} from '../game/map-space';
 import {groundFloor,inFloorBounds} from '../game/floors';
+import {chatActorForSender} from '../game/chat-avatar';
 
 const eventInput=z.object({
  id:z.string().uuid(),kind:z.enum(['chat','roll','ping','reveal']),
  visibility:z.enum(['all','gm']).default('all'),recipientId:z.string().uuid().optional(),
- blind:z.boolean().optional(),sourceId:z.string().uuid().optional(),
+ blind:z.boolean().optional(),sourceId:z.string().uuid().optional(),actorTokenId:z.string().max(100).optional(),
  text:z.string().trim().min(1).max(4000).optional(),label:z.string().trim().max(240).optional(),
  formula:z.string().max(300).optional(),x:z.number().min(0).max(maxMapSide).optional(),
  y:z.number().min(0).max(maxMapSide).optional(),sceneId:z.string().max(100).optional(),floorId:z.string().max(100).optional(),
@@ -46,6 +47,10 @@ export async function writeEvent(worldId:string,member:Member,state:WorldState,v
  if(data.blind&&(data.kind!=='roll'||data.recipientId))throw new GameError('Проверьте режим броска');
  const visibility=data.recipientId||data.blind?'gm':data.visibility;
  const payload:GameEvent['data']={};
+ if(data.kind==='chat'||data.kind==='roll'){
+  const actor=chatActorForSender(state,userId,gm,data.actorTokenId,data.sceneId);
+  if(actor){payload.actorTokenId=actor.token.id;payload.sceneId=actor.sceneId;}
+ }
  if(data.recipientId){
   const {rows:[player]}=await db.query("SELECT name FROM members WHERE world_id=$1 AND user_id=$2 AND role='player'",[worldId,data.recipientId]);
   if(!player)throw new GameError('Игрок покинул кампанию. Выберите другого адресата.',409);

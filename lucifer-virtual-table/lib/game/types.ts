@@ -74,5 +74,5 @@ export type RollItem = { value: number; label: string; dropped?: boolean; explod
 export type RollSelection = 'advantage' | 'disadvantage';
 export type RollGroup = { notation: string; items: RollItem[]; total: number; successes: boolean; selection?: RollSelection };
 export type RollResult = { formula: string; total: number; groups: RollGroup[]; symbols: Record<string, number> };
-export type GameEvent = { id: string; userId: string; name: string; kind: 'chat' | 'roll' | 'system' | 'ping'; visibility: 'all' | 'gm'; data: { archived?: boolean; recipientId?:string; recipientName?:string; blind?:boolean; revealed?:boolean; text?: string; label?:string; roll?: RollResult; x?: number; y?: number; sceneId?:string; floorId?:string }; createdAt: number };
+export type GameEvent = { id: string; userId: string; name: string; kind: 'chat' | 'roll' | 'system' | 'ping'; visibility: 'all' | 'gm'; data: { archived?: boolean; actorTokenId?:string; recipientId?:string; recipientName?:string; blind?:boolean; revealed?:boolean; text?: string; label?:string; roll?: RollResult; x?: number; y?: number; sceneId?:string; floorId?:string }; createdAt: number };
 export type Command = { type: string; [key: string]: unknown };
