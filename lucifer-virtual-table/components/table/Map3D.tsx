@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,useLayoutEffect} from 'react';
+import {useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react';
 import * as T from 'three';
 import {texturedMaterial,imageTexture,clearMaterialCache} from './materials3d';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -69,6 +69,14 @@ function visibilityKey(scene:Scene,gm:boolean){
  return JSON.stringify([scene.fog,scene.visionMode,scene.rememberFog,scene.explored,scene.drawings,
   scene.fog&&scene.tokens.map(t=>[t.id,t.x,t.y,t.vision,t.ownerId,t.hidden,t.faction,t.hp,t.conditions])]);
 }
+// PostgreSQL snapshots and command responses can order the same object keys
+// differently. Keep the WebGL scene alive when the geometry itself is unchanged.
+function sortGeometryKeys(_key:string,value:unknown){
+ if(!value||typeof value!=='object'||Array.isArray(value))return value;
+ const record=value as Record<string,unknown>;
+ return Object.fromEntries(Object.keys(record).sort().map(key=>[key,record[key]]));
+}
+
 export default function Map3D(props:Props){
  const host=useRef<HTMLDivElement>(null),latest=useRef(props);useLayoutEffect(()=>{latest.current=props;},[props]);
  const [status,setStatus]=useState('loading');
@@ -78,7 +86,9 @@ export default function Map3D(props:Props){
  const reset=useRef<()=>void>(()=>{}),drag=useRef<TokenDrag|null>(null);
  const [modelsReady,setModelsReady]=useState(false);
  const refresh=useRef<(()=>void)|null>(null);
- const geometryKey=JSON.stringify([props.scene.mapData,props.scene.map,props.scene.walls,props.scene.grid,props.scene.gridSize,props.scene.distance,props.scene.unit,props.scene.mapFit,props.scene.surfaceOnly,props.scene.viewFloorId,stacked&&props.location.floors?.map(floor=>[floor.id,floor.mapRevision,floor.elevation,floor.offsetX,floor.offsetY,floor.surfaceOnly]),props.location.floorLinks,stacked&&props.location.mapRevision]);
+ const {mapData,walls}=props.scene,{floorLinks}=props.location;
+ const artworkKey=useMemo(()=>JSON.stringify([mapData,walls,floorLinks],sortGeometryKeys),[mapData,walls,floorLinks]);
+ const geometryKey=artworkKey+JSON.stringify([props.scene.map,props.scene.grid,props.scene.gridSize,props.scene.distance,props.scene.unit,props.scene.mapFit,props.scene.surfaceOnly,props.scene.viewFloorId,stacked&&props.location.floors?.map(floor=>[floor.id,floor.mapRevision,floor.elevation,floor.offsetX,floor.offsetY,floor.surfaceOnly]),stacked&&props.location.mapRevision]);
  // Network snapshots and parent UI updates often produce new objects for the
  // same view. Only the fields that can change the rendered board wake WebGL.
  const frameKey=JSON.stringify([props.timeOfDay,props.scene.lighting,props.scene.tokens.map(pawnState),props.scene.privateStats?.hp,props.selected,props.systemId,props.area,

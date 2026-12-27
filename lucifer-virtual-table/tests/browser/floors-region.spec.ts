@@ -788,3 +788,47 @@ test('two owners cross entrances and exits and chat inside fullscreen',async({br
   await expect(b.getByRole('button',{name:'Дозорный холм',exact:true})).toHaveAttribute('aria-pressed','true');
  });
 });
+
+test('the GM switches daylight without replacing the canvas when JSON keys are reordered',async({browser})=>{
+ test.setTimeout(90000);
+ await campaign(browser,0,async(gm,[],path)=>{
+  const host=await gm.newPage();
+  await host.goto('/table?world='+path.split('/').at(-1));
+  await expect(host.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:20000});
+  await host.getByRole('button',{name:'Режим 3D',exact:true}).click();
+  const canvas=host.locator('.map3d canvas');
+  await expect(host.locator('.map3d')).toHaveAttribute('data-models-ready','true',{timeout:20000});
+  await expect(canvas).toHaveAttribute('data-map-texture','ready',{timeout:20000});
+  await host.getByRole('button',{name:'Повернуть карту по часовой стрелке',exact:true}).click();
+  await canvas.evaluate(el=>el.setAttribute('data-daylight-canvas','original'));
+  const reverseKeys=(v:unknown):unknown=>{
+   if(Array.isArray(v))return v.map(reverseKeys);
+   if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).reverse().map(([key,value])=>[key,reverseKeys(value)]));
+   return v;
+  };
+  let reordered=false;
+  await host.route('**'+path+'/command',async route=>{
+   const response=await route.fetch();
+   if(route.request().postDataJSON()?.command?.type!=='time.set'||!response.ok()){
+    await route.fulfill({response});return;
+   }
+   const result=await response.json();
+   for(const scene of result.state.scenes){
+    for(const key of ['mapData','walls','floorLinks']){
+     if(!scene[key])continue;
+     const previous=JSON.stringify(scene[key]);
+     scene[key]=reverseKeys(scene[key]);
+     if(previous!==JSON.stringify(scene[key]))reordered=true;
+    }
+   }
+   await route.fulfill({response,json:result});
+  });
+  await host.getByRole('button',{name:'Ночь',exact:true}).click();
+  await expect(host.getByRole('button',{name:'Ночь',exact:true})).toHaveAttribute('aria-pressed','true');
+  expect(reordered).toBeTruthy();
+  await expect(canvas).toHaveAttribute('data-daylight-canvas','original',{timeout:5000});
+  await host.getByRole('button',{name:'День',exact:true}).click();
+  await expect(host.getByRole('button',{name:'День',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(canvas).toHaveAttribute('data-daylight-canvas','original',{timeout:5000});
+ });
+});
