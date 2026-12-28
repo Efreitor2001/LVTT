@@ -1,3 +1,4 @@
+---
 meta:
   environment: docker
   toolchain:
@@ -12,5 +13,5 @@ run:
   command: ""
   args: null
   containerPort: 3000
-  singleton: true
-  zeroDowntime: false
+  singleton: false
+  zeroDowntime: true
