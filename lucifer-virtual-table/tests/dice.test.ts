@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {rollDice,secureInt,DiceError} from '../lib/game/dice';
+import {naturalRolls,rollSelections} from '../lib/game/roll-display';
 import {SYSTEMS} from '../lib/game/seed';
 import {d10Geometry} from '../lib/game/geometry';
 import {Vector3} from 'three';
@@ -10,6 +11,24 @@ test('arithmetic precedence, unary operators and parentheses',()=>{assert.equal(
 test('percentile shorthand',()=>assert.equal(rollDice('d%',[],[],()=>100).total,100));
 test('keep highest and lowest',()=>{assert.equal(rollDice('4d6kh2',[],[],sequence(1,2,5,6)).total,11);assert.equal(rollDice('4d6kl2',[],[],sequence(1,2,5,6)).total,3);});
 test('drop highest and lowest',()=>{assert.equal(rollDice('4d6dh1',[],[],sequence(1,2,5,6)).total,8);assert.equal(rollDice('4d6dl1',[],[],sequence(1,2,5,6)).total,13);});
+test('only a retained natural d20 face gets the critical highlight',()=>{
+ const better=rollDice('2d20kh1-7',[],[],sequence(1,20)),worse=rollDice('2d20kl1+19',[],[],sequence(20,1));
+ assert.equal(better.total,13);assert.deepEqual(naturalRolls(better),['high']);assert.deepEqual(rollSelections(better),['advantage']);
+ assert.equal(worse.total,20);assert.deepEqual(naturalRolls(worse),['low']);assert.deepEqual(rollSelections(worse),['disadvantage']);
+ assert.deepEqual(naturalRolls(rollDice('2d20kl1',[],[],sequence(20,8))),[]);
+ assert.deepEqual(naturalRolls(rollDice('2d20kh1',[],[],sequence(1,8))),[]);
+ assert.deepEqual(naturalRolls(rollDice('1d100',[],[],()=>20)),[]);
+ assert.deepEqual(naturalRolls(rollDice('1d20ro=1',[],[],sequence(1,8))),[]);
+});
+test('equal paired dice still select one and older results recover their roll mode',()=>{
+ const tied=rollDice('2D20KL1 + 2',[],[],()=>20);
+ assert.equal(tied.groups[0].items.filter(item=>!item.dropped).length,1);
+ assert.deepEqual(rollSelections(tied),['disadvantage']);assert.deepEqual(naturalRolls(tied),['high']);
+ delete tied.groups[0].selection;
+ assert.deepEqual(rollSelections(tied),['disadvantage']);
+ const mixed=rollDice('(2d20dh1+2d20dl1)*2',[],[],sequence(1,9,18,20));
+ assert.deepEqual(rollSelections(mixed),['disadvantage','advantage']);assert.deepEqual(naturalRolls(mixed),['low','high']);
+});
 test('zero keep and dropping all dice are well-defined',()=>{assert.equal(rollDice('2d6kh0').total,0);assert.equal(rollDice('2d6dl2').total,0);});
 test('exploding dice append independent results',()=>{const r=rollDice('2d6!',[],[],sequence(6,6,2,3));assert.equal(r.total,17);assert.equal(r.groups[0].items.length,4);assert.equal(r.groups[0].items.filter(i=>i.exploded).length,2);});
 test('custom explosion thresholds',()=>assert.equal(rollDice('1d6!>=5',[],[],sequence(5,6,3)).total,14));

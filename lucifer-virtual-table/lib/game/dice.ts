@@ -1,4 +1,5 @@
 import type { CustomDie, RollGroup, RollItem, RollResult } from './types';
+import {d20Selection} from './roll-display';
 
 export class DiceError extends Error {}
 export function secureInt(sides: number): number {
@@ -55,7 +56,8 @@ export function rollDice(formula: string, custom: CustomDie[] = [], cancellation
     const active=items.filter(d=>!d.dropped);
     if (keep) { const sorted=[...active].sort((a,b)=>a.value-b.value); const n=Math.min(keep.n,sorted.length); const retained = keep.mode==='kh' ? sorted.slice(-n || sorted.length) : keep.mode==='kl' ? sorted.slice(0,n) : keep.mode==='dh' ? sorted.slice(0,sorted.length-n) : sorted.slice(n); const set=new Set(retained); active.forEach(d=>{ if(!set.has(d))d.dropped=true; }); }
     const total = items.filter(d=>!d.dropped).reduce((sum,d)=> { for(const [k,v] of Object.entries(d.symbols ?? {})) symbols[k]=(symbols[k]??0)+v; return sum + (success ? Number(success(d.value)) - Number(failure?.(d.value) ?? false) : d.value); },0);
-    groups.push({notation:`${count}${input.slice(start,baseEnd)}`,items,total,successes:!!success}); return total;
+    const selection=!faces&&sides===20&&count===2&&keep?.n===1&&!explode&&!success&&!failure?d20Selection(keep.mode):undefined;
+    groups.push({notation:`${count}${input.slice(start,baseEnd)}`,items,total,successes:!!success,...(selection?{selection}:{})}); return total;
   }
   function primary(): number {
     if (++depth > 30) throw new DiceError('Слишком глубокая вложенность');

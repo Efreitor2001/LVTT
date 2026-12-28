@@ -38,7 +38,7 @@ test('saved rooms stream live drags; GM takes control and late player packets ca
   const playerAtGm=await screenPoint(g,690,510);
   await expect.poll(async()=>{const point=await tokenPoint(g,'aelin');return Math.hypot(point.x-playerAtGm.x,point.y-playerAtGm.y);}).toBeLessThan(3);
   const contested=await tokenPoint(g,'aelin');await g.mouse.move(contested.x,contested.y);await g.mouse.down();
-  await expect(p.getByRole('status')).toContainText('Ведущий взял управление');
+  await expect(p.locator('.toast[role="status"]')).toContainText('Ведущий взял управление');
   const gmDestination=await screenPoint(g,810,450);await g.mouse.move(gmDestination.x,gmDestination.y,{steps:5});
   const playerAttempt=await screenPoint(p,510,450);await p.mouse.move(playerAttempt.x,playerAttempt.y,{steps:5});
   await g.mouse.up();await p.mouse.up();

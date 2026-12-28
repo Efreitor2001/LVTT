@@ -46,18 +46,17 @@ export function useRoomSync(worldId:string,userId:string,version:number,refresh:
   if(current.current.worldId==='demo'||cancelled.current.has(update.gestureId))return;
   const queue=outgoing.current;
   const previous=queue.pending.at(-1);
-  if(update.phase==='move'&&previous?.phase==='move'&&previous.gestureId===update.gestureId)queue.pending[queue.pending.length-1]=update;else queue.pending.push(update);
+  if(previous?.phase==='move'&&previous.gestureId===update.gestureId)queue.pending[queue.pending.length-1]=update;else queue.pending.push(update);
   async function drain(){
    if(queue.active||!queue.pending.length||queue.worldId!==current.current.worldId)return;
    queue.active=true;
    const next=queue.pending.shift()!;
    try{
-    const response=await fetch(`/api/worlds/${queue.worldId}/live`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next),keepalive:next.phase==='end'});
-    if(!response.ok&&!cancelled.current.has(next.gestureId)){const error=await response.json() as {error?:string};if(queue.worldId===current.current.worldId)callbacks.current.notify(error.error??'Не удалось передать перемещение');}
+    await fetch(`/api/worlds/${queue.worldId}/live`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next),keepalive:next.phase==='end',signal:AbortSignal.timeout(2500)});
    }catch{/* A later snapshot restores the authoritative position after reconnect. */}
-   finally{queue.active=false;queue.lastSent=performance.now();if(queue.pending.length)queue.timer=setTimeout(()=>{queue.timer=undefined;void drain();},queue.pending[0].phase==='end'?0:50);}
+   finally{queue.active=false;queue.lastSent=performance.now();if(queue.pending.length)queue.timer=setTimeout(()=>{queue.timer=undefined;void drain();},queue.pending[0].phase==='end'?0:75);}
   }
-  if(!queue.active&&!queue.timer)queue.timer=setTimeout(()=>{queue.timer=undefined;void drain();},update.phase==='end'?0:Math.max(0,50-(performance.now()-queue.lastSent)));
+  if(!queue.active&&!queue.timer)queue.timer=setTimeout(()=>{queue.timer=undefined;void drain();},update.phase==='end'?0:Math.max(0,75-(performance.now()-queue.lastSent)));
  },[]);
  return {online,tokens,send,revoked};
 }

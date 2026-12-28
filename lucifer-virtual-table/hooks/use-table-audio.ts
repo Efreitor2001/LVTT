@@ -2,6 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {isBuiltInSound} from '../lib/game/assets';
+import {HttpFailure,retryTransfer} from '../lib/client/http';
 
 function makeWeather(context: AudioContext, sound: string) {
   const buffer = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
@@ -17,29 +18,62 @@ function makeWeather(context: AudioContext, sound: string) {
 
 export function useTableAudio(sound: string, startedAt: number | undefined, notify: (message: string) => void) {
   const contextRef = useRef<AudioContext | null>(null);
+  const outputRef = useRef<GainNode | null>(null);
+  const volumeRef = useRef(100);
   const cached = useRef<{sound: string; buffer: AudioBuffer} | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(100);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState('');
-  const [retry, setRetry] = useState(0);
+
+  const updateVolume = useCallback((value: number) => {
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(100, Math.max(0, Math.round(value)));
+    volumeRef.current = next;
+    setVolume(next);
+    const context = contextRef.current, output = outputRef.current;
+    if (context && output) {
+      const now = context.currentTime;
+      output.gain.cancelScheduledValues(now);
+      output.gain.setTargetAtTime(next / 100, now, .035);
+    }
+  }, []);
+
+  function changeVolume(value: number) {
+    updateVolume(value);
+    try {localStorage.setItem('lvt-ambience-volume', String(volumeRef.current));} catch {}
+  }
 
   useEffect(() => {
     const update = requestAnimationFrame(() => {
-      try {setMuted(localStorage.getItem('lvt-ambience-muted') === 'true');} catch {}
+      try {
+        const legacyMuted = localStorage.getItem('lvt-ambience-muted') === 'true';
+        const saved = localStorage.getItem('lvt-ambience-volume');
+        if (legacyMuted) {
+          updateVolume(0);
+          localStorage.setItem('lvt-ambience-volume', '0');
+        } else if (saved?.trim()) updateVolume(Number(saved));
+        localStorage.removeItem('lvt-ambience-muted');
+      } catch {}
     });
     return () => {
       cancelAnimationFrame(update);
       const context = contextRef.current;
       contextRef.current = null;
+      outputRef.current?.disconnect();
+      outputRef.current = null;
       cached.current = null;
       if (context && context.state !== 'closed') void context.close().catch(() => {});
     };
-  }, []);
+  }, [updateVolume]);
 
   const unlock = useCallback(() => {
     try {
       const context = contextRef.current ?? new AudioContext();
       if (!contextRef.current) {
+        const output = context.createGain();
+        output.gain.value = volumeRef.current / 100;
+        output.connect(context.destination);
+        outputRef.current = output;
         contextRef.current = context;
         context.addEventListener('statechange', () => {if (contextRef.current === context) setReady(context.state === 'running');});
       }
@@ -51,9 +85,9 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
   }, []);
 
   useEffect(() => {
-    if (muted || ready) return;
+    if (ready) return;
     const interact = (event: Event) => {
-      if (event.isTrusted && !(event.target instanceof Element && event.target.closest('[data-audio-toggle]'))) unlock();
+      if (event.isTrusted) unlock();
     };
     window.addEventListener('pointerup', interact, true);
     window.addEventListener('keydown', interact, true);
@@ -63,23 +97,26 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
       window.removeEventListener('keydown', interact, true);
       window.removeEventListener('click', interact, true);
     };
-  }, [muted, ready, unlock]);
+  }, [ready, unlock]);
 
   useEffect(() => {
-    const context = contextRef.current;
-    if (!context || muted || !ready || sound === 'none') return;
+    const context = contextRef.current, output = outputRef.current;
+    if (!context || !output || !ready || sound === 'none') return;
     const controller = new AbortController(), gain = context.createGain();
     let source: AudioBufferSourceNode | undefined, filter: BiquadFilterNode | undefined;
-    async function play(context: AudioContext) {
+    async function play(context: AudioContext, output: GainNode) {
       try {
         const weather = isBuiltInSound(sound);
         let buffer = cached.current?.sound === sound ? cached.current.buffer : undefined;
         if (!buffer) {
           if (weather) buffer = makeWeather(context, sound);
           else {
-            const response = await fetch(sound, {signal: controller.signal});
-            if (!response.ok) throw new Error('Файл недоступен');
-            buffer = await context.decodeAudioData(await response.arrayBuffer());
+            const bytes=await retryTransfer(async()=>{
+              const response=await fetch(sound,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20_000)])});
+              if(!response.ok)throw new HttpFailure('Звук кампании недоступен',response.status);
+              return response.arrayBuffer();
+            },controller.signal);
+            buffer = await context.decodeAudioData(bytes);
           }
         }
         if (controller.signal.aborted || !buffer.duration) return;
@@ -94,18 +131,18 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
           filter.frequency.value = sound === 'rain' ? 1600 : 450;
           source.connect(filter).connect(gain);
         } else source.connect(gain);
-        gain.connect(context.destination);
+        gain.connect(output);
         const elapsed = startedAt ? Math.max(0, Date.now() - startedAt) / 1000 : 0;
         source.start(0, elapsed % buffer.duration);
         setPlaying(sound);
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted) {
           setPlaying('');
-          notify('Не удалось воспроизвести звук кампании. Проверьте формат файла.');
+          notify(error instanceof DOMException&&error.name==='EncodingError'?'Браузер не смог прочитать формат звука':error instanceof Error?error.message:'Не удалось воспроизвести звук кампании');
         }
       }
     }
-    void play(context);
+    void play(context, output);
     return () => {
       controller.abort();
       source?.stop();
@@ -113,22 +150,7 @@ export function useTableAudio(sound: string, startedAt: number | undefined, noti
       filter?.disconnect();
       gain.disconnect();
     };
-  }, [sound, startedAt, muted, ready, retry, notify]);
+  }, [sound, startedAt, ready, notify]);
 
-  function toggle() {
-    if (!ready || muted) {
-      setMuted(false);
-      try {localStorage.setItem('lvt-ambience-muted', 'false');} catch {}
-      unlock();
-      return;
-    }
-    if (sound !== 'none' && playing !== sound) {
-      setRetry(value => value + 1);
-      return;
-    }
-    setMuted(true);
-    try {localStorage.setItem('lvt-ambience-muted', 'true');} catch {}
-  }
-
-  return {ready, muted, playing: ready && !muted && sound !== 'none' && playing === sound, toggle};
+  return {ready, volume, changeVolume, playing: ready && volume > 0 && sound !== 'none' && playing === sound};
 }

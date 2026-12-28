@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import {useEffect, useState} from 'react';
-import {Users} from 'lucide-react';
+import Brand from '../Brand';
+import {ArrowLeft, Ticket} from 'lucide-react';
 import {invitationPath, loginPath, worldPath} from '../../lib/table-routes';
 
 export default function JoinCampaign({token}: {token: string | null}) {
@@ -34,9 +35,15 @@ export default function JoinCampaign({token}: {token: string | null}) {
     return () => controller.abort();
   }, [token]);
 
-  return <main className="account-login">
-    <Users size={36} color="#c7a775"/>
-    <h1>{error ? 'Приглашение в кампанию' : 'Открываем кампанию…'}</h1>
-    {error && <><p role="alert">{error}</p><Link className="primary" href="/account">Мои кампании</Link><Link href="/">На главную</Link></>}
-  </main>;
+  return <div className="auth-page">
+    <header className="auth-nav"><Brand/><Link className="auth-back" href="/"><ArrowLeft size={16}/>На главную</Link></header>
+    <main className="auth-form-wrap join-status">
+      <Ticket size={36} color="var(--action)" aria-hidden="true"/>
+      <h1>{error ? 'Приглашение в кампанию' : 'Открываем кампанию…'}</h1>
+      {error && <>
+        <p role="alert">{error}</p>
+        <Link className="primary" href="/account">Мои кампании</Link>
+      </>}
+    </main>
+  </div>;
 }

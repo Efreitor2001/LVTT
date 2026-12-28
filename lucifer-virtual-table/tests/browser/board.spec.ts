@@ -1,4 +1,55 @@
 import {test,expect} from '@playwright/test';
+test('day and night controls fit a phone and do not change the authored lighting in the editor',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.setViewportSize({width:360,height:860});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ const board=page.locator('.board');
+ const tools=await board.locator('.map-tools').boundingBox();
+ const modes=await board.locator('.board-display').boundingBox();
+ expect(modes!.x).toBeGreaterThan(tools!.x+tools!.width);
+ await board.getByRole('button',{name:'Ночь',exact:true}).click();
+ await expect(board.locator('.moon-shadow')).toHaveCSS('transition-property','none');
+ await expect(board.locator('.moon-shadow')).toHaveCSS('opacity','0.87');
+ await page.setViewportSize({width:1440,height:960});
+ await page.getByRole('button',{name:'Редактор карт',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Редактор карт'});
+ await expect(editor.locator('.scene-lighting')).toBeAttached();
+ await expect(editor.locator('.moon-shadow')).toHaveCount(0);
+ await editor.getByRole('button',{name:'Закрыть окно'}).click();
+ await page.getByRole('button',{name:'Карта региона',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'День',exact:true}).click();
+ await expect(board).toHaveAttribute('data-time','day');
+});
+
+test('the scene title and quick dice fit a narrow phone',async({page})=>{
+ await page.setViewportSize({width:320,height:700});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ const title=page.locator('.table-title h1');
+ expect(await title.evaluate(el=>el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+ await page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:'Бросок',exact:true}).click();
+ await page.getByRole('button',{name:'Выбрать d100'}).click();
+ await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('1d100');
+ await page.getByRole('button',{name:'Выбрать Fate'}).click();
+ await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('4dF');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('reduced motion keeps the selected token and ping visible without looping',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.goto('/table?demo=1');
+ await page.locator('.app-shell[data-ready=true]').waitFor();
+ await page.locator('[data-token="aelin"]').click();
+ await expect(page.locator('.selection-ring')).toHaveCSS('animation-name','none');
+ await page.getByRole('button',{name:'Указать на карте'}).click();
+ await page.locator('.map-svg').click();
+ const ping=page.locator('.map-ping');
+ await expect(ping).toHaveCSS('animation-name','none');
+ await expect(ping).toHaveCSS('opacity','1');
+ await expect(ping).toHaveCount(0);
+});
+
 test('selection stays centred on its token over time and zoom',async({page})=>{
  await page.goto('/table?demo=1');await page.locator('.app-shell[data-ready="true"]').waitFor();
  await page.locator('[data-token="aelin"]').click();

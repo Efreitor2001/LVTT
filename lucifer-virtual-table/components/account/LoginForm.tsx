@@ -1,15 +1,16 @@
 'use client';
 
+import Brand from '../Brand';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Flame, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { loginDestination } from '../../lib/login-return';
 
 type View = 'login' | 'register' | 'request-reset' | 'reset-password' | 'verify-email' | 'resend-verification';
 type AuthResponse = { error?: string; verificationRequired?: boolean; emailSent?: boolean };
 
 const labels: Record<View, {title: string; summary: string; submit: string}> = {
-  login: {title: 'С возвращением.', summary: 'Войдите, чтобы продолжить кампанию.', submit: 'Войти'},
+  login: {title: 'Вход в аккаунт', summary: 'Войдите, чтобы открыть свои кампании и героев.', submit: 'Войти'},
   register: {title: 'Создание аккаунта', summary: 'Создайте аккаунт, чтобы сохранять кампании и играть вместе.', submit: 'Создать аккаунт'},
   'request-reset': {title: 'Восстановление доступа', summary: 'Укажите почту, с которой вы регистрировались.', submit: 'Отправить ссылку'},
   'reset-password': {title: 'Новый пароль', summary: 'После сброса потребуется заново войти на всех устройствах.', submit: 'Сохранить новый пароль'},
@@ -26,10 +27,12 @@ export default function LoginForm({returnTo, verificationToken, resetToken, mail
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
 
   function switchView(next: View, message = '') {
     setView(next);
+    setVisible(false);
     setPassword('');
     setError('');
     setNotice(message);
@@ -76,33 +79,32 @@ export default function LoginForm({returnTo, verificationToken, resetToken, mail
 
   return (
     <div className="auth-page">
-      <Link className="auth-back" href="/"><ArrowLeft size={16}/>На главную</Link>
-      <div className="auth-intro">
-        <span className="brand-mark"><Flame size={34}/></span>
-        <span className="eyebrow">LUCIFER VIRTUAL TABLE</span>
-        <h1>В каждой истории<br/>есть место для вас.</h1>
-        <p>Ваши миры и персонажи.<br/>Ваша компания. Ваши правила.</p>
-        <span className="auth-rune">✧</span>
-        <div><ShieldCheck size={18}/>Кампании доступны только их участникам</div>
-      </div>
+      <header className="auth-nav"><Brand/><Link className="auth-back" href="/"><ArrowLeft size={16}/>На главную</Link></header>
       <main className="auth-form-wrap">
         <form onSubmit={submit}>
-          <span className="eyebrow">ВАШ ЛИЧНЫЙ КАБИНЕТ</span>
-          <h2>{labels[view].title}</h2>
-          <p>{view === 'login' && returnTo?.startsWith('/join?') ? 'Войдите, чтобы сразу присоединиться к приглашённой кампании.' : labels[view].summary}</p>
+          <h1>{labels[view].title}</h1>
+          <p>{view === 'login' && returnTo?.startsWith('/join?') ? 'Войдите, чтобы присоединиться к кампании по приглашению.' : labels[view].summary}</p>
           {view === 'register' && <label>Имя за столом<input autoComplete="nickname" required maxLength={60} value={name} onChange={event => setName(event.target.value)}/></label>}
           {view !== 'verify-email' && view !== 'reset-password' && (
             <label>Электронная почта<input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com"/></label>
           )}
           {(view === 'login' || view === 'register' || view === 'reset-password') && (
-            <label>{view === 'reset-password' ? 'Новый пароль' : 'Пароль'}
-              <input type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required
-                minLength={view === 'login' ? 1 : 12} maxLength={128} value={password} onChange={event => setPassword(event.target.value)}/>
-            </label>
+            <div className="auth-password">
+              <label htmlFor="auth-password">{view === 'reset-password' ? 'Новый пароль' : 'Пароль'}</label>
+              <div>
+                <input id="auth-password" type={visible ? 'text' : 'password'} autoComplete={view === 'login' ? 'current-password' : 'new-password'} required
+                  minLength={view === 'login' ? 1 : 12} maxLength={128} value={password} onChange={event => setPassword(event.target.value)}
+                  aria-describedby={view !== 'login' ? 'password-hint' : undefined}/>
+                <button type="button" className="icon-button" aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'} onClick={() => setVisible(!visible)}>
+                  {visible ? <EyeOff size={19}/> : <Eye size={19}/>}
+                </button>
+              </div>
+              {view !== 'login' && <small id="password-hint">Минимум 12 символов</small>}
+            </div>
           )}
           {error && <p role="alert" className="form-error">{error}</p>}
           {notice && <p className="auth-notice" role="status">{notice}</p>}
-          <button className="primary full" disabled={busy}>{busy ? 'Подождите…' : labels[view].submit}<ArrowRight size={17}/></button>
+          <button className="primary full" disabled={busy}>{busy ? 'Подождите…' : labels[view].submit}</button>
           <div className="auth-switch">
             {view === 'login' ? <>
               <button type="button" disabled={busy} onClick={() => switchView('register')}>Зарегистрироваться</button>
@@ -110,6 +112,7 @@ export default function LoginForm({returnTo, verificationToken, resetToken, mail
             </> : <button type="button" disabled={busy} onClick={() => switchView('login')}>Войти</button>}
           </div>
         </form>
+        <p className="auth-privacy"><ShieldCheck size={17}/>Кампании доступны только их участникам</p>
       </main>
     </div>
   );

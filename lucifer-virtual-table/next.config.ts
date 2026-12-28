@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  devIndicators: false,
   poweredByHeader: false,
   async headers() {
     return [
