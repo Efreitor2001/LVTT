@@ -3,11 +3,22 @@ import {gridStepPixels} from './grid';
 import {spatialClear,spatialDistance,surfacePath,type SpatialPoint} from './floor-geometry';
 import {conditionSources} from './condition-sources';
 import type {Scene,Token,WorldState} from './types';
-import {cannotMove,isProne} from './vitality';
+import {cannotMove,deathSaves,isProne} from './vitality';
 import {mapSize,type Point} from './map-space';
 import {segmentClear} from './vision';
 import {slowInterval,slowingZones} from './spell-zones';
 export function activeCombatToken(state:Pick<WorldState,'combat'>):string|null{return state.combat.currentTokenId!==undefined?state.combat.currentTokenId:state.combat.order[state.combat.turn]??null;}
+export function nextCombatToken(state:Pick<WorldState,'combat'|'system'>,scene:Scene):string|null{
+ const combat=state.combat;
+ if(!combat.active)return null;
+ if(combat.nextTokenId!==undefined)return combat.nextTokenId;
+ const {order,turn}=combat;
+ for(let offset=1;offset<order.length;offset++){
+  const token=scene.tokens.find(t=>t.id===order[(turn+offset)%order.length]);
+  if(token&&(state.system.id!=='d20'||deathSaves(token)?.status!=='dead'))return token.id;
+ }
+ return null;
+}
 export function mapDistance(scene:Scene,a:{x:number;y:number},b:{x:number;y:number},d20=false){
  const dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
  if(scene.grid==='hex'){

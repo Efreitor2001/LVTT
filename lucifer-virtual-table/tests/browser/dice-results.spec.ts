@@ -42,7 +42,9 @@ async function openDemo(page:Page){
 async function nextDice(page:Page,faces:number[]){await page.evaluate(faces=>window.nextDiceForTest!(faces),faces);}
 
 async function throwPair(page:Page,formula:string,faces:number[]){
- await page.getByLabel('Формула броска').fill(formula);
+ const field=page.getByLabel('Формула броска');
+ if(!await field.isVisible())await page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:'Бросок',exact:true}).click();
+ await field.fill(formula);
  await nextDice(page,faces);await page.getByRole('button',{name:'Бросить',exact:true}).click();
  return page.getByRole('dialog',{name:'Бросок костей'});
 }
@@ -160,6 +162,7 @@ test('a killing blow waits for paired dice and plays once at the defeated token'
  await page.getByRole('tab',{name:'Герои',exact:true}).click();
  await page.locator('.character-card').filter({hasText:'Торин'}).click();
  const sheet=page.getByRole('dialog',{name:'Торин'});
+ await sheet.getByRole('button',{name:'Изменить лист'}).click();
  await sheet.getByLabel('Здоровье',{exact:true}).fill('1');
  await sheet.getByText('Здоровье и спасброски',{exact:true}).click();
  await sheet.getByLabel('Правило для 0 хитов').selectOption('monster');
@@ -209,6 +212,7 @@ test('3D combat draws a finisher and stops rendering once the victim settles',as
  await page.getByRole('tab',{name:'Герои',exact:true}).click();
  await page.locator('.character-card').filter({hasText:'Страж храма'}).click();
  const sheet=page.getByRole('dialog',{name:'Страж храма'});
+ await sheet.getByRole('button',{name:'Изменить лист'}).click();
  await sheet.getByLabel('Здоровье',{exact:true}).fill('1');
  await sheet.getByRole('button',{name:'Сохранить',exact:true}).click();
  await page.getByRole('tab',{name:'Бой',exact:true}).click();
@@ -246,6 +250,7 @@ test('an attack with advantage animates the actual combat roll and logs the crit
  await page.getByRole('tab',{name:'Герои',exact:true}).click();
  await page.locator('.character-card').filter({hasText:'Торин'}).click();
  const sheet=page.getByRole('dialog',{name:'Торин'});
+ await sheet.getByRole('button',{name:'Изменить лист'}).click();
  await sheet.getByPlaceholder('Отравлен, испуган…').fill('Ошеломлён');
  await sheet.getByRole('button',{name:'Сохранить',exact:true}).click();
  await page.getByRole('tab',{name:'Бой',exact:true}).click();
@@ -259,6 +264,7 @@ test('an attack with advantage animates the actual combat roll and logs the crit
  await expect(stage.locator('.dice-outcome.visible .natural-roll-badge')).toHaveText('Натуральная 20',{timeout:15_000});
  await expect.poll(async()=>(await notes()).filter(note=>note.type==='custom')).toHaveLength(6);
  await stage.getByRole('button',{name:'Продолжить игру'}).click();
+ await page.getByRole('button',{name:'Журнал боя',exact:true}).click();
  const entry=page.locator('.battle-log details').first();
  await expect(entry.locator('summary .natural-roll-badge')).toHaveText('Натуральная 20');
  await entry.locator('summary').click();

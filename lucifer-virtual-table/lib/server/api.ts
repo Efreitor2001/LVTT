@@ -179,10 +179,10 @@ export async function api(request:Request,parts:string[]) {
    const before=z.string().uuid().parse(new URL(request.url).searchParams.get('before'));
    return json({events:await readEvents(id,member,0,before)});
   }
-  if(request.method==='POST'&&action==='command'){const data=await body();const version=z.number().int().min(1).parse(data.version);const command=z.object({type:z.string()}).passthrough().parse(data.command) as Command;return json(await mutateWorld(id,user.userId,version,command));}
+  if(request.method==='POST'&&action==='command'){const data=await body();const version=z.number().int().min(1).parse(data.version);const command=z.object({type:z.string()}).passthrough().parse(data.command) as Command;const actionId=z.string().uuid().optional().parse(data.actionId);return json(await mutateWorld(id,user.userId,version,command,actionId));}
   if(request.method==='POST'&&action==='events'){
    const result=await writeEvent(id,member,state,row.version,await body());
-   return json(result,'event' in result?201:200);
+   return result.replayed?json({ok:true,event:result.event}):json({event:result.event},201);
   }
   if(request.method==='POST'&&action==='invite'){mustGM();const token=uuid()+uuid().replaceAll('-','');await db.prepare('INSERT INTO invites(hash,world_id,expires_at,remaining) VALUES(?,?,?,?)').bind(await hash(token),id,Date.now()+86400000,8).run();return json({token,expiresAt:Date.now()+86400000});}
   if(request.method==='POST'&&action==='upload'){

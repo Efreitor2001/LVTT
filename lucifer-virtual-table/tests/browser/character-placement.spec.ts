@@ -119,6 +119,7 @@ test('3D and isometric boards sleep when idle, redraw on input and keep the came
   await page.getByRole('tab',{name:'Герои',exact:true}).click();
   await page.locator('.character-card').filter({hasText:'Эйлин'}).click();
   const sheet=page.getByRole('dialog',{name:'Эйлин'});
+  await sheet.getByRole('button',{name:'Изменить лист'}).click();
   await sheet.getByRole('combobox',{name:'3D-модель',exact:true}).selectOption(id==='iso'?'knight':'archer');
   await sheet.getByRole('button',{name:'Сохранить',exact:true}).click();
   await expect(sheet).toHaveCount(0);

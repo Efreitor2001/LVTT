@@ -39,8 +39,14 @@ export async function readEvents(worldId:string,member:Member,after:number,befor
 export async function writeEvent(worldId:string,member:Member,state:WorldState,version:number,input:unknown){
  const data=eventInput.parse(input),gm=member.role==='gm',db=getPool();
  const {userId}=member;
- const existing=await db.query('SELECT id FROM events WHERE id=$1 AND world_id=$2 AND user_id=$3',[data.id,worldId,userId]);
- if(existing.rowCount)return {ok:true};
+ const accepted=async()=>{
+  const {rows:[event]}=await db.query<GameEvent>(
+   'SELECT id,user_id AS "userId",name,kind,visibility,data,created_at AS "createdAt" FROM events WHERE id=$1 AND world_id=$2 AND user_id=$3',
+   [data.id,worldId,userId]);
+  return event&&{event:forSender(event,member),replayed:true};
+ };
+ const existing=await accepted();
+ if(existing)return existing;
  const {rows:[count]}=await db.query('SELECT count(*) AS n FROM events WHERE world_id=$1 AND user_id=$2 AND created_at>$3',[worldId,userId,Date.now()-60000]);
  if(count.n>=60)throw new GameError('Слишком много событий. Подождите минуту.',429);
  if((data.recipientId||data.kind==='reveal')&&!gm)throw new GameError('Доступно только ведущему',403);
@@ -83,8 +89,12 @@ export async function writeEvent(worldId:string,member:Member,state:WorldState,v
  const event:GameEvent={id:data.id,userId,name:member.name,kind:data.kind==='reveal'?'roll':data.kind,visibility,data:payload,createdAt:Date.now()};
  const saved=await db.query('INSERT INTO events(id,world_id,user_id,name,kind,visibility,data,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING',
   [event.id,worldId,userId,event.name,event.kind,event.visibility,JSON.stringify(payload),event.createdAt]);
- if(!saved.rowCount)return {ok:true};
+ if(!saved.rowCount){
+  const existing=await accepted();
+  if(existing)return existing;
+  throw new GameError('Этот номер события уже использован',409);
+ }
  const players=visibility==='all'?undefined:gm?(data.recipientId?[data.recipientId]:[]):[userId];
  await publishRoom({worldId,type:'invalidate',version,players});
- return {event:forSender(event,member)};
+ return {event:forSender(event,member),replayed:false};
 }

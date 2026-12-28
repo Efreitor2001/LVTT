@@ -10,6 +10,7 @@ import {exploredStrips} from '../../lib/game/exploration';
 import {visionPolygon,visionSources} from '../../lib/game/vision';
 import {mapDrawings} from '../../lib/game/drawings';
 import {mapSize} from '../../lib/game/map-space';
+import {makeTokenBillboard} from './token-health3d';
 export const SCALE=60;
 export const xyz=(x:number,y:number,height=0)=>new T.Vector3(x/SCALE-15,height,y/SCALE-10);
 const colors:Record<string,string>={stone:'#747d6c',wood:'#8c6b46',marble:'#b5b69d',earth:'#6d5941',grass:'#667b4f',water:'#477d86',sand:'#b5a779',lava:'#d2783e',dark:'#35483d'};
@@ -74,7 +75,7 @@ export function makeLabel(text:string,color='#fff0d8'){
  sprite.scale.set(canvas.width/196,96/196,1);
  return sprite;
 }
-export function makeToken(token:Token,redraw:()=>void,gm:boolean){const g=new T.Group();g.userData.tokenId=token.id;const ring=new T.Mesh(new T.CylinderGeometry(.48,.52,.12,40),new T.MeshStandardMaterial({color:token.color,metalness:.5,roughness:.35,transparent:token.hidden,opacity:token.hidden?.4:1}));ring.castShadow=true;g.add(ring);const pawn=new T.Mesh(new T.CylinderGeometry(.37,.4,.13,40),new T.MeshStandardMaterial({color:'#273c32',roughness:.7}));pawn.position.y=.12;g.add(pawn);imageTexture(portraitForToken(token),256,{aspect:1,fit:'cover'}).then(texture=>{if(g.userData.disposed||g.userData.modelId){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;const face=new T.Mesh(new T.CircleGeometry(.37,40),new T.MeshStandardMaterial({map:texture,roughness:.8,side:T.DoubleSide}));face.rotation.x=-Math.PI/2;face.position.y=.195;face.userData.portrait=true;g.add(face);redraw();}).catch(()=>{});const label=makeLabel(token.name);label.position.y=.8;g.add(label);g.position.copy(xyz(token.x,token.y,.09));g.visible=gm||!token.hidden;g.traverse(n=>{n.userData.tokenId=token.id;});return g;}
+export function makeToken(token:Token,redraw:()=>void,gm:boolean){const g=new T.Group();g.userData.tokenId=token.id;const ring=new T.Mesh(new T.CylinderGeometry(.48,.52,.12,40),new T.MeshStandardMaterial({color:token.color,metalness:.5,roughness:.35,transparent:token.hidden,opacity:token.hidden?.4:1}));ring.castShadow=true;g.add(ring);const pawn=new T.Mesh(new T.CylinderGeometry(.37,.4,.13,40),new T.MeshStandardMaterial({color:'#273c32',roughness:.7}));pawn.position.y=.12;g.add(pawn);imageTexture(portraitForToken(token),256,{aspect:1,fit:'cover'}).then(texture=>{if(g.userData.disposed||g.userData.modelId){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;const face=new T.Mesh(new T.CircleGeometry(.37,40),new T.MeshStandardMaterial({map:texture,roughness:.8,side:T.DoubleSide}));face.rotation.x=-Math.PI/2;face.position.y=.195;face.userData.portrait=true;g.add(face);redraw();}).catch(()=>{});g.add(makeTokenBillboard(token.name));g.position.copy(xyz(token.x,token.y,.09));g.visible=gm||!token.hidden;g.traverse(n=>{n.userData.tokenId=token.id;});return g;}
 
 export function makeAreaOverlay(area:AreaTemplate,color:string,opacity=.24){
  const points=area.points??Array.from({length:64},(_,i)=>{const angle=i*Math.PI/32;return {x:area.origin.x+Math.cos(angle)*area.size,y:area.origin.y+Math.sin(angle)*area.size};});

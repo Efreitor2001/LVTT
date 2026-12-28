@@ -28,6 +28,7 @@ test('the scene title and quick dice fit a narrow phone',async({page})=>{
  await page.locator('.app-shell[data-ready=true]').waitFor();
  const title=page.locator('.table-title h1');
  expect(await title.evaluate(el=>el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+ await page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:'Бросок',exact:true}).click();
  await page.getByRole('button',{name:'Выбрать d100'}).click();
  await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('1d100');
  await page.getByRole('button',{name:'Выбрать Fate'}).click();

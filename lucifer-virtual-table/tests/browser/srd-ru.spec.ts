@@ -13,7 +13,8 @@ test('Russian equipment and conditions on the sheet also change the default macr
  await row.getByRole('button',{name:'Надеть'}).click();
  await expect(dialog.getByText('Длинный лук · атака +4 · урон 1d8+2',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('equipment-ru.png')});
- await dialog.getByRole('button',{name:'Лист',exact:true}).click();
+ await dialog.getByRole('button',{name:'Герой',exact:true}).click();
+ await dialog.getByRole('button',{name:'Изменить лист',exact:true}).click();
  await dialog.getByRole('combobox',{name:'Добавить состояние'}).selectOption({label:'Отравленный'});
  await dialog.getByRole('combobox',{name:'Добавить состояние'}).selectOption({label:'Оглохший'});
  await expect(dialog.getByRole('textbox',{name:'Состояния',exact:true})).toHaveValue('Отравленный, Оглохший');

@@ -27,7 +27,7 @@ import type { WorldState, Command, Member, Token } from './types';
 import { stateSchema, tokenSchema, sceneSchema, journalSchema, macroSchema, systemSchema, floorMetadataSchema, floorLinkSchema, floorZoneSchema, groundFloorSchema } from './validation';
 import {GameError} from './errors';
 export {GameError} from './errors';
-import {approachesFear,movementCost,movementLeft,movementProblem,movementTurn} from './movement';
+import {approachesFear,movementCost,movementLeft,movementProblem,movementTurn,nextCombatToken} from './movement';
 import {floorMap,floorMapFields,floorOf,groundFloor,hasFloor,inFloorBounds,linkEnds} from './floors';
 import {isProne} from './vitality';
 import {sightDistance,visibleOnMap,visionSources} from './vision';
@@ -703,6 +703,8 @@ export function playerView(state:WorldState,userId:string):WorldState {
    if(!seen(id)||typeof value==='string'&&!seen(value))delete map![id];
  }
  view.combat.currentTokenId=!state.combat.lair?.window&&!state.combat.legendary?.window&&view.scenes[0].tokens.some(t=>t.id===state.combat.order[state.combat.turn])?state.combat.order[state.combat.turn]:null;
+ const next=nextCombatToken(state,state.scenes.find(s=>s.id===state.activeScene)!);
+ view.combat.nextTokenId=view.combat.currentTokenId&&view.scenes[0].tokens.some(t=>t.id===next&&t.ownerId===userId)?next:null;
  view.combat.order=view.combat.order.filter(id=>view.scenes[0].tokens.some(t=>t.id===id));
  if(view.combat.deathSavePending!==view.combat.currentTokenId)delete view.combat.deathSavePending;
  if(view.combat.effects){

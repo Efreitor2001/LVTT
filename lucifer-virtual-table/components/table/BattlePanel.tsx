@@ -1,10 +1,10 @@
 'use client';
 
-import {useEffect, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import type {RulingContext} from './Rulings';
 import {Reveal} from './Audience';
 import {finishers} from './finisher-art';
-import {Crosshair, Dices, Flame, Footprints, Play, Shield, SkipForward} from 'lucide-react';
+import {Crosshair, Dices, Flame, Footprints, Play, Shield} from 'lucide-react';
 import type {World, Command, RollResult} from '../../lib/game/types';
 import type {BattleAction, BattlePoint} from '../../lib/game/combat-types';
 import {activeCombatToken, movementLeft,walkingSpeed} from '../../lib/game/movement';
@@ -14,6 +14,7 @@ import {blinded, cannotMove, deathSaves, incapacitated, invisible, isProne, vita
 import {naturalRolls,rollSelections} from '../../lib/game/roll-display';
 import {NaturalRollBadges,RollFaces} from './RollDetails';
 
+export type AimMode = 'token' | 'point';
 export type Aim = (BattlePoint & {id?: string;floorId?:string}) | null;
 export type AreaAim = {actorId: string; action: Pick<BattleAction, 'id' | 'range' | 'radius' | 'shape' | 'width' | 'centered' | 'spreadsAroundCorners'>};
 
@@ -31,12 +32,14 @@ import {hasTimedEffect} from '../../lib/game/timed-effects';
 const measurements = {sphere: 'радиус', cylinder: 'радиус', cone: 'длина конуса', line: 'длина линии', cube: 'сторона куба'};
 const format = (number: number) => new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2}).format(number);
 
-export default function BattlePanel({world, openRuling, userId, actorId, aim, aiming, onAim, onTarget, onAreaChange, command, notify, onShowRoll}: {
+export default function BattlePanel({world, openRuling, userId, actorId, aim, aiming, onAim, onTarget, onAreaChange, command, notify, audience}: {
   openRuling:(context:RulingContext)=>void;
-  world: World; userId: string; actorId: string | null; aim: Aim; aiming: boolean; onAim: (value: boolean) => void;
+  world: World; userId: string; actorId: string | null; aim: Aim; aiming: boolean; onAim: (value: boolean, mode?: AimMode) => void;
   onTarget: (aim: Aim) => void; onAreaChange: (area: AreaAim | null) => void;
-  command: (command: Command) => Promise<boolean>; notify: (message: string) => void; onShowRoll: (roll: RollResult) => void;
+  command: (command: Command) => Promise<boolean>; notify: (message: string) => void; audience?:React.ReactNode;
 }) {
+  const actionHintId=useId();
+  const projectileFields=useRef<HTMLFieldSetElement>(null);
   const state = world.state, scene = state.scenes.find(s => s.id === state.activeScene)!;
   const actor = scene.tokens.find(t => t.id === actorId), gm = world.role === 'gm', d20 = state.system.id === 'd20';
   const can = !!actor && (gm || actor.ownerId === userId);
@@ -109,7 +112,10 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
   const count=action?projectileCount(action,slot):1;
   const groupLimit=action?.targetLimit?Math.max(1,action.targetLimit+(action.targetsPerSlot??0)*(slot-action.level)):0;
   const split=allocate&&count>1;
-  const distribution=Array.from({length:count},(_,i)=>projectiles[i]||aim?.id||'');
+  const distribution=Array.from({length:count},(_,i)=>projectiles[i]??aim?.id??'');
+  const livingTargets=scene.tokens.filter(token=>!token.reserve&&deathSaves(token)?.status!=='dead');
+  const livingTargetIds=new Set(livingTargets.map(token=>token.id));
+  const chosenProjectiles=distribution.filter(id=>livingTargetIds.has(id)).length;
   const cost = releasing||action?.cost === 'reaction' ? 'reactions' : metamagic==='quick'||action?.cost === 'bonus' ? 'bonus' : 'actions';
   const spent = state.combat[cost]?.[actor.id], known = actor.spellSlots ?? {};
   const health = d20 ? deathSaves(actor) : null, deathSaveDue = health?.status === 'dying' && state.combat.deathSavePending === actor.id;
@@ -123,13 +129,25 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
   const zones=dispelling?(scene.floorZones??[]).filter(zone=>zone.temporary&&zone.active):[];
   const selectedZone=zones.find(zone=>zone.id===zoneChoice);
   const availableTarget=!!aimToken&&(!d20||!!radius||deathSaves(aimToken)?.status!=='dead');
-  const noTarget=dispelling?!selectedZone&&!availableTarget:groupLimit?groupTargets.length<1||groupTargets.length>groupLimit||groupTargets.some(id=>!scene.tokens.some(t=>t.id===id&&!t.reserve&&deathSaves(t)?.status!=='dead')):
-   split?distribution.some(id=>!scene.tokens.some(t=>t.id===id)):!!action&&!radius&&action.range>0&&(action.kind!=='utility'||action.id==='first-aid'||count>1)&&!availableTarget;
+  const noTarget=dispelling?!selectedZone&&!availableTarget:groupLimit?groupTargets.length<1||groupTargets.length>groupLimit||groupTargets.some(id=>!livingTargetIds.has(id)):
+   split?chosenProjectiles<count:!!action&&!radius&&action.range>0&&(action.kind!=='utility'||action.id==='first-aid'||count>1)&&!availableTarget;
   const spellError=action&&!override&&!releasing?spellTurnProblem(state,actor,metamagic==='quick'?{...action,cost:'bonus'}:action):undefined;
   const remainingUses=action?.uses?Math.max(0,action.uses-(actor.expended?.[action.id]?.spent??0)):undefined;
   const free=gm&&!releasing&&!action?.legendaryCost&&!metamagic&&!!adjustment.free;
   const emptySlot=!free&&!releasing&&(remainingUses===0||!ritual&&!action?.innate&&slot>0&&!(known[String(slot)]>0));
   const legendary=action?.legendaryCost;
+  const spentAction=!free&&spent&&action?.id!=='flurry'&&
+   !(action?.id==='weapon'&&(state.combat.attacksRemaining?.[actor.id]??0)>0)&&!override;
+  const actionProblem=spellError??(
+   legendary&&legendaryPoints(state,actor)<legendary?'Легендарные действия закончились':
+   releasing&&spent?'Реакция уже потрачена':
+   !legendary&&!releasing&&!turn&&action?.cost!=='reaction'&&!override?'Сейчас ход другого персонажа':
+   !legendary&&!releasing&&spentAction?'Действие на этом ходу уже потрачено':
+   noPoint?'Укажите точку на карте':
+   noTarget?(split?(action?.id.startsWith('monster:')?'Выберите цель для каждого удара':'Выберите цель для каждого снаряда'):
+    groupLimit>1?`Выберите от 1 до ${groupLimit} целей`:'Выберите цель'):
+   emptySlot?'Нет доступных ячеек или применений':null
+  );
 
   async function cast(mode:'cast'|'weapon'|'prepare'|'release'='cast') {
     if (!action || !actor) return;
@@ -161,7 +179,8 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
     }
   }
 
-  return <div className="battle-panel">
+  return <div className="battle-panel" tabIndex={-1}>
+   <div className="battle-form-body">
     <div className="battle-actor"><h3>{actor.name}</h3><span className={turn ? 'turn-label' : 'muted'}>{exploring?'Вне боя':turn ? 'Ход персонажа' : 'Выбранный персонаж'}</span></div>
     {health && <div className="vitality-card">
       <strong>{vitalityLabel(actor)}</strong>
@@ -169,37 +188,26 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
       {health.status === 'stable' && <span>Остаётся при 0 хитов до лечения или восстановления.</span>}
       {can && deathSaveDue && <button className="primary full" onClick={() => void command({type: 'combat.death-save', actorId: actor.id})}><Dices size={16}/>Спасбросок от смерти</button>}
     </div>}
-    {!exploring&&!disabledByCondition && <div className="battle-resources"><span><Footprints size={13}/>{movementLeft(state, actor).toFixed(1)} / {walkingSpeed(actor)} {scene.unit}</span><span className={state.combat.actions?.[actor.id] ? 'spent' : ''}>◆ Действие</span><span className={state.combat.bonus?.[actor.id] ? 'spent' : ''}>◇ Бонус</span><span className={state.combat.reactions?.[actor.id] ? 'spent' : ''}>↶ Реакция</span></div>}
-    {!!actor.timedEffects?.length&&<details className="class-tools"><summary>Действующие эффекты · {actor.timedEffects.length}</summary>
-     {actor.timedEffects.map(effect=><div className="session-row" key={effect.id}><span>{effect.name}</span>
-      {gm&&<button type="button" className="secondary" disabled={busy} aria-label={'Снять эффект '+effect.name}
-       onClick={()=>void command({type:'combat.effect.remove',id:actor.id,effectId:effect.id})}>Снять</button>}
-     </div>)}
-    </details>}
-    {gm&&d20&&<ZoneControls actor={actor} tokens={scene.tokens} command={command} pending={busy}/>}
+    {!exploring&&!disabledByCondition && <div className="battle-resources"><span><Footprints size={13}/>{movementLeft(state,actor).toFixed(1)} {scene.unit} осталось</span><span className={state.combat.actions?.[actor.id] ? 'spent' : ''}>◆ Действие</span><span className={state.combat.bonus?.[actor.id] ? 'spent' : ''}>◇ Бонус</span><span className={state.combat.reactions?.[actor.id] ? 'spent' : ''}>↶ Реакция</span></div>}
     {can ? <>
       {!disabledByCondition && <>
-        {d20&&!exploring&&<Tactics world={world} actor={actor} command={command}/>}
-        {d20&&actor.concentration==='spell:moonbeam'&&actor.spellZone&&<div className="vitality-card">
-          <strong>Лунный луч</strong>
-          <button type="button" className="secondary" disabled={!turn||!!state.combat.actions?.[actor.id]} onClick={()=>onAim(true)}>Выбрать новое место луча</button>
-          <button type="button" className="secondary" disabled={!aim||!turn||!!state.combat.actions?.[actor.id]||busy} onClick={async()=>{
-            if(aim&&await command({type:'combat.moonbeam',actorId:actor.id,point:aim})){onTarget(null);onAim(false);}
-          }}>Переместить луч</button>
-        </div>}
-        {d20&&!exploring&&(classActions(actor).length>0||actor.concentration)&&<details className="class-tools"><summary>Способности класса</summary>
-          <ClassActions key={actor.id} token={actor} world={world} command={command} pending={busy}/>
-        </details>}
-        {held&&<div className="vitality-card"><strong>Подготовлено · {held.action.name}</strong><span>{held.trigger}</span>
-          {!releasing&&<button type="button" className="secondary" onClick={()=>setAction('held-spell')}>Выбрать цель подготовленного заклинания</button>}
-        </div>}
-        {(!legendaryWindow||legendaryReady||held)&&<label>Действие<select aria-label="Боевое действие" value={releasing?'held-spell':action?.id??''} onChange={e => {setAction(e.target.value);setAdjustment({});setMeta(''); setKnockout(false);setAllocate(false);setProjectiles([]);setGroupTargets([]);setGuardians({});setZoneChoice('');setRitual(false); onAim(false);}}>{held&&<option value="held-spell">Подготовлено · {held.action.name}</option>}{actions.map(a => <option key={a.id} value={a.id}>{a.level ? '✦ ' + a.level : '◇'} · {a.name}{a.legendaryCost?' · '+a.legendaryCost+' из запаса':a.ritualOnly?' · только ритуал':''}</option>)}</select></label>}
+        <div className="battle-choice-grid">
+        {(!legendaryWindow||legendaryReady||held)&&<label className="battle-field">Действие<select aria-label="Боевое действие" value={releasing?'held-spell':action?.id??''} onChange={e => {setAction(e.target.value);setAdjustment({});setMeta(''); setKnockout(false);setAllocate(false);setProjectiles([]);setGroupTargets([]);setGuardians({});setZoneChoice('');setRitual(false); onAim(false);}}>{held&&<option value="held-spell">Подготовлено · {held.action.name}</option>}{actions.map(a => <option key={a.id} value={a.id}>{a.level ? '✦ ' + a.level : '◇'} · {a.name}{a.legendaryCost?' · '+a.legendaryCost+' из запаса':a.ritualOnly?' · только ритуал':''}</option>)}</select></label>}
+          {action&&!selectedZone&&!split&&(!groupLimit||!!radius)&&(action.range > 0 || radius && needsAreaPoint(action)) && <div className="battle-target">
+            <label className="battle-field">{radius ? 'Точка или направление' : 'Цель'}<select aria-label="Цель боевого действия" value={availableTarget?aimToken?.id??'':''} onChange={e => {
+              const target = scene.tokens.find(t => t.id === e.target.value);
+              onTarget(target ? {id: target.id, x: target.x, y: target.y} : null);
+            }}><option value="">{radius?'Выберите фишку или точку':'Выберите цель'}</option>{scene.tokens.filter(t => !t.reserve && (radius || !d20 || deathSaves(t)?.status !== 'dead')).map(t => <option key={t.id} value={t.id}>{t.name} · {t.hp} ОЗ</option>)}</select></label>
+            <button type="button" title="Указать цель на карте" aria-label={aiming?'Выберите точку на карте':'Указать цель на карте'}
+             aria-pressed={aiming} className="secondary aim-button" onClick={()=>onAim(!aiming,radius?'point':'token')}><Crosshair size={17}/><span>На карте</span></button>
+            {aim&&!aim.id&&<div className="aim-caption"><span>Точка {Math.round(aim.x)}, {Math.round(aim.y)}</span><button type="button" className="secondary" onClick={()=>{onTarget(null);onAim(false);}}>Снять цель</button></div>}
+          </div>}
+        </div>
         {!action&&exploring&&<p className="muted">У героя нет доступных заклинаний вне боя.</p>}
           {action && <>
-          <div className="ability-description"><strong>{action.name}</strong>
-            <small>{action.range === 0 ? 'От персонажа' : format(action.range) + ' ' + scene.unit} · {releasing||action.cost==='reaction'?'Реакция':action.cost==='bonus'?'Бонусное действие':'Действие'}{radius ? ' · ' + measurements[action.shape ?? 'sphere'] + ' ' + format(radius) + ' ' + scene.unit : ''}</small>
-            <details><summary>Описание и особые правила</summary><p>{action.description}</p>{action.originalDescription&&<details><summary>Исходный текст правил</summary><p lang="en">{action.originalDescription}</p></details>}<p className="muted">{action.automated ? 'Особые условия из описания проверяет ведущий.' : 'Действие отмечается в журнале. Его эффект разрешает ведущий.'}</p></details>
-          </div>
+          <p className="battle-action-meta">{releasing||action.cost==='reaction'?'Реакция':action.cost==='bonus'?'Бонусное действие':'Действие'}
+           {' · '}{action.range===0?'От персонажа':format(action.range)+' '+scene.unit}
+           {radius?' · '+measurements[action.shape??'sphere']+' '+format(radius)+' '+scene.unit:''}</p>
           {action.innate&&<small>Врождённая магия · {action.uses?'без ячейки':'без ограничения применений'}</small>}
           {remainingUses!==undefined&&<small>Осталось применений — {remainingUses} из {action.uses}. {typeof action.recharge==='number'?'В начале хода перезарядка на '+action.recharge+' или выше на 1d6.':action.recharge?'Восстановление после короткого или долгого отдыха.':'Восстановление после долгого отдыха.'}</small>}
           {magic&&!releasing&&<label>Метамагия<select value={metamagic} onChange={e=>setMeta(e.target.value)}>
@@ -209,10 +217,23 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
           </select></label>}
           {exploring&&action.ritual&&<label className="check-label"><input type="checkbox" checked={ritual} disabled={action.ritualOnly} onChange={e=>setRitual(e.target.checked)}/>Ритуал · +10 минут, без ячейки</label>}
           {!releasing&&action.level > 0 && !action.innate && !ritual && <label>Ячейка<select aria-label="Уровень ячейки заклинания" value={slot} onChange={e => setSlot({id: action.id, level: Number(e.target.value)})}>{Array.from({length: 10 - action.level}, (_, i) => i + action.level).map(n => <option key={n} value={n} disabled={!(known[String(n)] > 0)}>{n} уровень · осталось {known[String(n)] ?? 0}</option>)}</select></label>}
-          {count>1&&<label className="check-label"><input type="checkbox" checked={allocate} onChange={e=>setAllocate(e.target.checked)}/>{action.id.startsWith('monster:')?'Назначить цели ударам':'Распределить снаряды'} · {count}</label>}
-          {split&&distribution.map((id,index)=><label key={index}>{action.id.startsWith('monster:')?`${index+1}. ${action.sequence?.[index].name}`:`Снаряд ${index+1}`}<select aria-label={(action.id.startsWith('monster:')?'Цель удара ':'Цель снаряда ')+(index+1)} value={id} onChange={e=>{
-           const next=distribution.slice();next[index]=e.target.value;setProjectiles(next);
-          }}><option value="">Выберите цель</option>{scene.tokens.filter(t=>!t.reserve&&deathSaves(t)?.status!=='dead').map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>)}
+          {count>1&&<label className="check-label"><input type="checkbox" checked={allocate} onChange={e=>{
+           setAllocate(e.target.checked);
+           if(e.target.checked)requestAnimationFrame(()=>projectileFields.current?.scrollIntoView({block:'nearest'}));
+          }}/>{action.id.startsWith('monster:')?'Назначить цели ударам':'Распределить снаряды'} · {count}</label>}
+          {split&&<fieldset className="battle-target-list" ref={projectileFields}>
+           <legend>{action.id.startsWith('monster:')?'Цели ударов':'Цели снарядов'} · {chosenProjectiles} из {count}</legend>
+           <div className="battle-target-grid">{distribution.map((id,index)=><label className="battle-field" key={index}>
+            {action.id.startsWith('monster:')?`${index+1}. ${action.sequence?.[index].name}`:`Снаряд ${index+1}`}
+            <select aria-label={(action.id.startsWith('monster:')?'Цель удара ':'Цель снаряда ')+(index+1)}
+             value={livingTargetIds.has(id)?id:''} onChange={e=>{
+              const next=distribution.slice();next[index]=e.target.value;setProjectiles(next);
+             }}>
+             <option value="">Выберите цель</option>
+             {livingTargets.map(token=><option key={token.id} value={token.id}>{token.name}</option>)}
+            </select>
+           </label>)}</div>
+          </fieldset>}
           {action.id==='spell:blindness-deafness'&&<label>Наложить состояние<select value={blindness} onChange={event=>setBlindness(event.target.value==='deafened'?'deafened':'blinded')}>
            <option value="blinded">Ослепление</option><option value="deafened">Глухота</option>
           </select></label>}
@@ -227,53 +248,86 @@ export default function BattlePanel({world, openRuling, userId, actorId, aim, ai
               onChange={event=>setGuardians({...guardians,exempt:event.target.checked?[...exempt,t.id]:exempt.filter(id=>id!==t.id)})}/>{t.name}</label>)}
            </details>
           </fieldset>}
-          {groupLimit>0&&<fieldset><legend>Цели действия · {groupTargets.length} / {groupLimit}</legend>
-           {scene.tokens.filter(t=>!t.reserve&&deathSaves(t)?.status!=='dead').map(t=><label className="check-label" key={t.id}>
-            <input type="checkbox" checked={groupTargets.includes(t.id)} disabled={!groupTargets.includes(t.id)&&groupTargets.length>=groupLimit}
-             onChange={event=>setGroupTargets(event.target.checked?[...groupTargets,t.id]:groupTargets.filter(id=>id!==t.id))}/>{t.name}
-           </label>)}
+          {groupLimit>0&&<fieldset className="battle-target-list">
+           <legend>Цели действия · {groupTargets.length} из {groupLimit}</legend>
+           <div className="battle-target-grid">{livingTargets.map(token=><label className="check-label battle-target-option" key={token.id}>
+            <input type="checkbox" checked={groupTargets.includes(token.id)} disabled={!groupTargets.includes(token.id)&&groupTargets.length>=groupLimit}
+             onChange={event=>setGroupTargets(event.target.checked?[...groupTargets,token.id]:groupTargets.filter(id=>id!==token.id))}/>
+            <span>{token.name}</span>
+           </label>)}</div>
           </fieldset>}
           {!!zones.length&&<label>Магическая зона<select value={zoneChoice} onChange={event=>{setZoneChoice(event.target.value);onAim(false);}}>
            <option value="">Выбрать существо</option>{zones.map(zone=><option key={zone.id} value={zone.id}>{zone.name}</option>)}
           </select></label>}
-          {!selectedZone&&!split&&(!groupLimit||!!radius)&&(action.range > 0 || radius && needsAreaPoint(action)) && <>
-            <label>{radius ? 'Точка или направление' : 'Цель'}<select aria-label="Цель боевого действия" value={availableTarget?aimToken?.id??'':''} onChange={e => {
-              const target = scene.tokens.find(t => t.id === e.target.value);
-              onTarget(target ? {id: target.id, x: target.x, y: target.y} : null);
-            }}><option value="">Без выбранной фишки</option>{scene.tokens.filter(t => !t.reserve && (radius || !d20 || deathSaves(t)?.status !== 'dead')).map(t => <option key={t.id} value={t.id}>{t.name} · {t.hp} ОЗ</option>)}</select></label>
-            <button className={aiming ? 'primary full' : 'secondary full'} onClick={() => onAim(!aiming)}><Crosshair size={15}/>{aiming ? 'Выберите точку на карте' : 'Указать цель на карте'}</button>
-            {aim && <div className="aim-caption">{!aim.id && <span>Точка {Math.round(aim.x)}, {Math.round(aim.y)}</span>}<button className="secondary" onClick={() => {onTarget(null); onAim(false);}}>Снять цель</button></div>}
-          </>}
-          {d20 && action.melee && <label className="check-label"><input type="checkbox" checked={knockout} onChange={e => setKnockout(e.target.checked)}/>Лишить сознания при снижении до 0 хитов</label>}
-          {spellError&&<p className="muted">{spellError}</p>}
+        </>}
+      </>}
+          {action?.id==='weapon'&&state.combat.tactics?.readyWeapon?.[actor.id]&&<button type="button" className="secondary full" disabled={busy||noTarget||state.combat.reactions?.[actor.id]} onClick={()=>void cast('weapon')}>Исполнить подготовленную атаку</button>}
+        {d20&&actor.concentration==='spell:moonbeam'&&actor.spellZone&&<div className="vitality-card">
+          <strong>Лунный луч</strong>
+          <button type="button" className="secondary" disabled={!turn||!!state.combat.actions?.[actor.id]} onClick={()=>onAim(true,'point')}>Выбрать новое место луча</button>
+          <button type="button" className="secondary" disabled={!aim||!turn||!!state.combat.actions?.[actor.id]||busy} onClick={async()=>{
+            if(aim&&await command({type:'combat.moonbeam',actorId:actor.id,point:aim})){onTarget(null);onAim(false);}
+          }}>Переместить луч</button>
+        </div>}
+        {held&&<div className="vitality-card"><strong>Подготовлено · {held.action.name}</strong><span>{held.trigger}</span>
+          {!releasing&&<button type="button" className="secondary" onClick={()=>setAction('held-spell')}>Выбрать цель подготовленного заклинания</button>}
+        </div>}
+      {!exploring&&!disabledByCondition&&<div className="basic-actions">
+          <button disabled={!turn || state.combat.actions?.[actor.id]} onClick={() => void command({type: 'combat.dash', actorId: actor.id})}><Footprints size={15}/>Рывок</button>
+          <button disabled={!turn || state.combat.actions?.[actor.id]} onClick={() => void command({type: 'combat.dodge', actorId: actor.id})}><Shield size={15}/>Уклонение</button>
+          {d20&&<button disabled={!turn||state.combat.actions?.[actor.id]} onClick={()=>void command({type:'combat.disengage',actorId:actor.id})}>Отход</button>}
+          {d20 && isProne(actor) && <button disabled={!turn || cannotMove(actor) || movementLeft(state, actor) < walkingSpeed(actor)/2} onClick={() => void command({type: 'combat.stand', actorId: actor.id})}>Встать</button>}
+      </div>}
+      {(!disabledByCondition||!!actor.timedEffects?.length||gm&&d20)&&<details className="battle-extra">
+       <summary>Дополнительно</summary>
+       <div className="battle-extra-controls">
+      {!exploring&&d20&&<button type="button" className="secondary full" onClick={()=>openRuling({
+        actor:actor.id,title:'Перемещение · '+actor.name,target:actor.id,move:aim?{x:aim.x,y:aim.y}:undefined,
+      })}>{gm?'Решение мастера для движения':'Предложить перемещение'}</button>}
+        {action&&!disabledByCondition&&<>
+          <details className="ability-description">
+           <summary>Описание и особые правила</summary>
+           <p>{action.description}</p>
+           {action.originalDescription&&<details><summary>Исходный текст правил</summary><p lang="en">{action.originalDescription}</p></details>}
+           <p className="muted">{action.automated?'Особые условия из описания проверяет ведущий.':'Действие отмечается в журнале. Его эффект разрешает ведущий.'}</p>
+          </details>
+          {d20&&action.melee&&<label className="check-label"><input type="checkbox" checked={knockout}
+           onChange={e=>setKnockout(e.target.checked)}/>Лишить сознания при снижении до 0 хитов</label>}
           {d20&&!legendary&&!releasing&&<button type="button" className="secondary full" onClick={()=>openRuling({
            actor:actor.id,title:action.name,target:aimToken?.id,slot:ritual||action.innate?undefined:slot||undefined,resource:exploring?undefined:cost,
           })}>{gm?'Решение мастера для действия':'Предложить особое действие'}</button>}
           {gm&&d20&&<CombatAdjudication action={action} value={adjustment} target={aimToken??undefined} update={setAdjustment} canUseFree={!releasing&&!legendary&&!metamagic}/>}
-          <button className="primary full cast-button" disabled={busy || !!spellError || (legendary ? legendaryPoints(state,actor)<legendary : releasing?spent:!turn && action.cost !== 'reaction' && !override || !free&&spent && action.id!=='flurry' && !(action.id === 'weapon' && (state.combat.attacksRemaining?.[actor.id] ?? 0) > 0) && !override) || noPoint || noTarget || emptySlot} onClick={() => void cast(releasing?'release':'cast')}><Flame size={17}/>{busy ? 'Разрешаем действие…' : legendary?'Исполнить легендарное действие':releasing?'Выпустить подготовленное заклинание':action.kind === 'attack' ? 'Атаковать' : 'Применить'}</button>
           {d20&&!exploring&&turn&&!legendaryWindow&&!releasing&&action.id.startsWith('spell:')&&action.cost==='action'&&!action.longCast&&<details className="class-tools">
            <summary>Подготовить заклинание</summary><label>Условие срабатывания<input maxLength={200} value={readyText} onChange={e=>setReadyText(e.target.value)}/></label>
            <p className="hint">Ячейка расходуется при подготовке. Удержание требует концентрации до вашего следующего хода.</p>
            <button type="button" className="secondary full" disabled={busy||spent||emptySlot||free||!!spellError||!!metamagic||!readyText.trim()} onClick={()=>void cast('prepare')}>Удерживать заклинание</button>
           </details>}
-          {action.id==='weapon'&&state.combat.tactics?.readyWeapon?.[actor.id]&&<button type="button" className="secondary full" disabled={busy||noTarget||state.combat.reactions?.[actor.id]} onClick={()=>void cast('weapon')}>Исполнить подготовленную атаку</button>}
         </>}
-      </>}
-      {!exploring&&d20&&<button type="button" className="secondary full" onClick={()=>openRuling({
-        actor:actor.id,title:'Перемещение · '+actor.name,target:actor.id,move:aim?{x:aim.x,y:aim.y}:undefined,
-      })}>{gm?'Решение мастера для движения':'Предложить перемещение'}</button>}
-      {!exploring&&<div className="basic-actions">
-        {!disabledByCondition && <>
-          <button disabled={!turn || state.combat.actions?.[actor.id]} onClick={() => void command({type: 'combat.dash', actorId: actor.id})}><Footprints size={15}/>Рывок</button>
-          <button disabled={!turn || state.combat.actions?.[actor.id]} onClick={() => void command({type: 'combat.dodge', actorId: actor.id})}><Shield size={15}/>Уклонение</button>
-          {d20&&<button disabled={!turn||state.combat.actions?.[actor.id]} onClick={()=>void command({type:'combat.disengage',actorId:actor.id})}>Отход</button>}
-          {d20 && isProne(actor) && <button disabled={!turn || cannotMove(actor) || movementLeft(state, actor) < walkingSpeed(actor)/2} onClick={() => void command({type: 'combat.stand', actorId: actor.id})}>Встать</button>}
-        </>}
-        <button disabled={!turn || deathSaveDue} onClick={() => void command({type: 'combat.end-turn', actorId: actor.id})}><SkipForward size={15}/>Конец хода</button>
-      </div>}
+        {d20&&!exploring&&!disabledByCondition&&<Tactics world={world} actor={actor} command={command}/>}
+        {d20&&!exploring&&(classActions(actor).length>0||actor.concentration)&&<details className="class-tools"><summary>Способности класса</summary>
+          <ClassActions key={actor.id} token={actor} world={world} command={command} pending={busy}/>
+        </details>}
       {!exploring&&gm && !disabledByCondition && <label className="check-label"><input type="checkbox" checked={override} onChange={e => setOverride(e.target.checked)}/>Разрешить действие вне очереди</label>}
+    {!!actor.timedEffects?.length&&<details className="class-tools"><summary>Действующие эффекты · {actor.timedEffects.length}</summary>
+     {actor.timedEffects.map(effect=><div className="session-row" key={effect.id}><span>{effect.name}</span>
+      {gm&&<button type="button" className="secondary" disabled={busy} aria-label={'Снять эффект '+effect.name}
+       onClick={()=>void command({type:'combat.effect.remove',id:actor.id,effectId:effect.id})}>Снять</button>}
+     </div>)}
+    </details>}
+    {gm&&d20&&<ZoneControls actor={actor} tokens={scene.tokens} command={command} pending={busy}/>}
+       </div>
+      </details>}
     </> : <p className="hint">Выберите своего персонажа.</p>}
-    {!exploring&&<BattleLog world={world} command={command} onShowRoll={onShowRoll}/>}
+   </div>
+   {can&&action&&!disabledByCondition&&
+    <div className="battle-submit">
+           {audience}
+           <button type="button" className="primary cast-button" aria-describedby={actionProblem?actionHintId:undefined}
+            disabled={busy||!!actionProblem} onClick={()=>void cast(releasing?'release':'cast')}>
+            <Flame size={17}/>{busy?'Выполняем…':legendary?'Исполнить легендарное действие':releasing?'Выпустить заклинание':action.kind==='attack'?'Атаковать':'Применить'}
+           </button>
+           {actionProblem&&<p className="battle-action-hint" id={actionHintId}>{actionProblem}</p>}
+          </div>}
   </div>;
 }
 

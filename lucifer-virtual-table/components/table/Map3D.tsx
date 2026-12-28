@@ -6,7 +6,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {builtinScenery,usesBuiltinScenery} from './builtin-scenery3d';
 import {attachCharacter} from './character3d';
 import {createFinisher} from './finisher3d';
-import {makeHealthBar,updateHealthBar} from './token-health3d';
+import {updateTokenBillboard} from './token-health3d';
 import type {PresentedHealth} from './token-health';
 import {createBattleFx3D} from './battle-fx3d';
 import {buildZones,prepareCue,resultLabel,tokenStatusCues,visibleFxTokens,zoneProfile} from './battle-fx-scene';
@@ -30,7 +30,7 @@ import {movementProblem} from '../../lib/game/movement';
 import {startTokenDrag,updateTokenDrag,type TokenDrag} from '../../lib/game/token-drag';
 import {SCALE,xyz,fogTexture,fogMaterial,makeObject,makeFloor,makeToken,makeLabel,makeAreaOverlay} from './scene3d';
 type Point={x:number;y:number};
-type Props={timeOfDay:TimeOfDay;heldForDice?:string;healthPresentation:ReadonlyMap<string,PresentedHealth>;mode:'iso'|'3d';scene:Scene;location:Scene;onFloor:(id:string)=>void;floorArtwork:React.RefObject<SVGSVGElement|null>;otherArtwork:React.RefObject<HTMLDivElement|null>;gm:boolean;userId:string;paused:boolean;selected:string|null;onSelect:(id:string|null)=>void;onSheet:(id:string)=>void;command:(c:Command)=>Promise<boolean>;placeToken:(g:TokenDrag)=>Promise<void>;placement:TokenDrag|null;liveTokens:Record<string,LiveToken>;onDrag?:(update:DragUpdate)=>void;revokedDrag?:{id:string;gestureId:string}|null;combat?:WorldState['combat'];systemId?:string;onError?:(message:string)=>void;tool:string;ping:(point:Point)=>void;aiming?:boolean;area?:AreaTemplate|null;onHover?:(point:Point|null)=>void;onTarget?:(point:Point&{id?:string})=>void};
+type Props={timeOfDay:TimeOfDay;heldForDice?:string;healthPresentation:ReadonlyMap<string,PresentedHealth>;mode:'iso'|'3d';scene:Scene;location:Scene;onFloor:(id:string)=>void;floorArtwork:React.RefObject<SVGSVGElement|null>;otherArtwork:React.RefObject<HTMLDivElement|null>;gm:boolean;userId:string;paused:boolean;selected:string|null;onSelect:(id:string|null)=>void;onSheet:(id:string)=>void;command:(c:Command)=>Promise<boolean>;placeToken:(g:TokenDrag)=>Promise<void>;placement:TokenDrag|null;liveTokens:Record<string,LiveToken>;onDrag?:(update:DragUpdate)=>void;revokedDrag?:{id:string;gestureId:string}|null;focusToken?:{tokenId:string};readOnly?:boolean;combat?:WorldState['combat'];systemId?:string;onError?:(message:string)=>void;tool:string;ping:(point:Point)=>void;aiming?:boolean;area?:AreaTemplate|null;onHover?:(point:Point|null)=>void;onTarget?:(point:Point&{id?:string})=>void};
 function surfaceGeometry(location:Scene,map:Scene,id:string,width:number,height:number) {
  const holes=floorOpenings(location,id).filter(h=>h.x-h.radius>0&&h.y-h.radius>0&&h.x+h.radius<width&&h.y+h.radius<height);
  const surfaces=floorSurfaces(map);
@@ -69,6 +69,7 @@ function visibilityKey(scene:Scene,gm:boolean){
  return JSON.stringify([scene.fog,scene.visionMode,scene.rememberFog,scene.explored,scene.drawings,
   scene.fog&&scene.tokens.map(t=>[t.id,t.x,t.y,t.vision,t.ownerId,t.hidden,t.faction,t.hp,t.conditions])]);
 }
+
 // PostgreSQL snapshots and command responses can order the same object keys
 // differently. Keep the WebGL scene alive when the geometry itself is unchanged.
 function sortGeometryKeys(_key:string,value:unknown){
@@ -91,11 +92,11 @@ export default function Map3D(props:Props){
  const geometryKey=artworkKey+JSON.stringify([props.scene.map,props.scene.grid,props.scene.gridSize,props.scene.distance,props.scene.unit,props.scene.mapFit,props.scene.surfaceOnly,props.scene.viewFloorId,stacked&&props.location.floors?.map(floor=>[floor.id,floor.mapRevision,floor.elevation,floor.offsetX,floor.offsetY,floor.surfaceOnly]),stacked&&props.location.mapRevision]);
  // Network snapshots and parent UI updates often produce new objects for the
  // same view. Only the fields that can change the rendered board wake WebGL.
- const frameKey=JSON.stringify([props.timeOfDay,props.scene.lighting,props.scene.tokens.map(pawnState),props.scene.privateStats?.hp,props.selected,props.systemId,props.area,
+ const frameKey=JSON.stringify([props.timeOfDay,props.scene.lighting,props.scene.tokens.map(pawnState),props.scene.privateStats?.hp,props.focusToken?.tokenId,props.selected,props.systemId,props.area,
   props.placement?.current,props.placement?.id,props.liveTokens,props.revokedDrag,props.combat?.effects,props.heldForDice,props.location.floorZones,[...props.healthPresentation],
   visibilityKey(props.scene,props.gm),stacked&&props.location.tokens.map(pawnState),
   stacked&&!props.gm&&[props.location,...props.location.floors??[]].map(f=>[f.fog,f.rememberFog,f.visionMode,f.drawings,f.explored])]);
- useLayoutEffect(()=>{refresh.current?.();},[frameKey]);
+ useLayoutEffect(()=>{refresh.current?.();},[frameKey,props.focusToken]);
  useEffect(()=>{
   const {scene,location,gm,userId,mode,floorArtwork,otherArtwork}=latest.current;
   const container=host.current;if(!container)return;let disposed=false,frame=0,dirty=true;setStatus('loading');setModelsReady(false);
@@ -108,7 +109,7 @@ export default function Map3D(props:Props){
    if(!context)throw new Error('WebGL2 unavailable');
    renderer=new T.WebGLRenderer({canvas,context});
   }catch{
-   // eslint-disable-next-line react-hooks/set-state-in-effect -- WebGL initialization failed before the first frame.
+   // eslint-disable-next-line react-hooks/set-state-in-effect -- WebGL initialization failed before its first frame.
    setStatus('error');
    return;
   }
@@ -172,7 +173,7 @@ export default function Map3D(props:Props){
    floorMaterial.map=texture;floorMaterial.color.set('#ffffff');floorMaterial.needsUpdate=true;
    renderer.domElement.dataset.mapTexture='ready';invalidate();
   }).catch(()=>{if(!disposed)latest.current.onError?.('Не удалось загрузить фон 3D-карты');});
-  if(scene.mapData){const doc=scene.mapData;for(const n of doc.elements.filter(n=>doc.layers.some(l=>l.id===n.layerId&&l.visible))){if(!art&&['room','terrain','corridor'].includes(n.kind))world.add(makeFloor(n,fog));else if(n.kind==='object')world.add(makeObject(n,fog,scene));else if(n.kind==='text'){const label=makeLabel(n.label,n.color);label.position.copy(xyz(n.x+n.w/2,n.y+n.h/2,.3));label.scale.set(n.w/SCALE,n.h/SCALE,1);world.add(label);}}}
+  if(scene.mapData){const doc=scene.mapData;for(const n of doc.elements.filter(n=>doc.layers.some(l=>l.id===n.layerId&&l.visible&&l.opacity!==0))){if(!art&&['room','terrain','corridor'].includes(n.kind))world.add(makeFloor(n,fog));else if(n.kind==='object')world.add(makeObject(n,fog,scene));else if(n.kind==='text'){const label=makeLabel(n.label,n.color);label.position.copy(xyz(n.x+n.w/2,n.y+n.h/2,.3));label.scale.set(n.w/SCALE,n.h/SCALE,1);world.add(label);}}}
   function addWalls(map:Scene,parent:T.Object3D,mask:ReturnType<typeof fogTexture>) {
   for(const wall of map.walls??[]){const length=Math.hypot(wall.x2-wall.x1,wall.y2-wall.y1)/SCALE;if(length<.01)continue;const group=new T.Group();group.position.copy(xyz((wall.x1+wall.x2)/2,(wall.y1+wall.y2)/2));group.rotation.y=-Math.atan2(wall.y2-wall.y1,wall.x2-wall.x1);
    const window=wall.kind==='window',door=wall.kind==='door',height=window?.9:door?1.2:1.25;
@@ -217,7 +218,7 @@ export default function Map3D(props:Props){
     if(disposed){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;material.map=texture;material.color.set('#fff');material.needsUpdate=true;invalidate();
    }).catch(()=>{});
    for(const item of map.mapData?.elements??[]){
-    if(!map.mapData?.layers.some(layer=>layer.id===item.layerId&&layer.visible))continue;
+    if(!map.mapData?.layers.some(layer=>layer.id===item.layerId&&layer.visible&&layer.opacity!==0))continue;
     if(!vector&&['room','terrain','corridor'].includes(item.kind))group.add(makeFloor(item,mask));
     if(item.kind==='object')group.add(makeObject(item,mask,map));
    }
@@ -266,7 +267,7 @@ export default function Map3D(props:Props){
   }
   }
   const animators=new Map<T.Group,NonNullable<Awaited<ReturnType<typeof attachCharacter>>>>();
-  const health=new WeakMap<T.Group,{bar:T.Sprite;name:T.Sprite}>();
+  const billboards=new WeakMap<T.Group,T.Sprite>();
   const loading=new Set<T.Group>();
   builtinScenery(scene,fog).then(g=>{
    if(!disposed){world.add(g);invalidate();}
@@ -296,15 +297,14 @@ export default function Map3D(props:Props){
     const visibleHealth=gm||token.ownerId===userId||token.faction!=='hostile'||!map.privateStats?.hp;
     const shown=latest.current.healthPresentation.get(token.id);
     if(old?.userData.key===key){
-     updateHealthBar(health.get(old)!.bar,token,visibleHealth,systemId==='d20',shown);
+     updateTokenBillboard(billboards.get(old)!,token,visibleHealth,systemId==='d20',shown);
      continue;
     }
     if(old)removePawn(old);
     const group=makeToken(token,invalidate,gm);
-    const bar=makeHealthBar(),name=group.children.find(child=>child instanceof T.Sprite) as T.Sprite;
-    health.set(group,{bar,name});
-    group.add(bar);
-    updateHealthBar(bar,token,visibleHealth,systemId==='d20',shown);
+    const billboard=group.children.find(child=>child instanceof T.Sprite) as T.Sprite;
+    billboards.set(group,billboard);
+    updateTokenBillboard(billboard,token,visibleHealth,systemId==='d20',shown);
     group.userData.key=key;
     group.userData.custom=!!token.modelAsset;
     if(old)group.rotation.y=old.rotation.y;
@@ -357,6 +357,7 @@ export default function Map3D(props:Props){
    if(current.aiming){event.stopImmediatePropagation();controls.enabled=false;current.onTarget?.({...p,...(id?{id}:{})});current.onHover?.(null);return;}
    if(current.tool==='erase'&&current.gm){const drawing=mapDrawings(current.scene).findLast(d=>drawingContains(d,p,14));if(drawing)void current.command({type:'drawing.delete',sceneId:current.scene.id,id:drawing.id});return;}
    if(current.tool==='ping'){event.stopImmediatePropagation();controls.enabled=false;current.ping(p);return;}
+   if(current.readOnly)return;
    if(id&&current.tool!=='pan'){
     event.stopImmediatePropagation();current.onSelect(id);
     const state=context(current,id),token=state.token;
@@ -403,6 +404,7 @@ export default function Map3D(props:Props){
   const renderedEffects=new Set<string>(),cues=new Map<string,ReturnType<typeof prepareCue>>();
   const fx=createBattleFx3D();world.add(fx.mesh);
   const labels=new Map<string,T.Sprite>();
+  const screenUp=new T.Vector3();
   let ambientTimer=0,fxTokens:Token[]=[],statuses:ReturnType<typeof tokenStatusCues>=[];
   const strikes=new Map<string, ReturnType<typeof createFinisher>>();
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -433,7 +435,7 @@ export default function Map3D(props:Props){
    }
    setModelsReady(!loading.size);
   }
-  let previousFrame=0;
+  let previousFrame=0,centered:Props['focusToken'];
   function render(now:number){
    frame=0;
    if(disposed||document.hidden)return;
@@ -441,6 +443,15 @@ export default function Map3D(props:Props){
    previousFrame=now;
    const p=latest.current;
    if(dirty){dirty=false;syncView(p);}
+   if(p.focusToken&&centered!==p.focusToken){
+    const token=p.scene.tokens.find(t=>t.id===p.focusToken?.tokenId);
+    if(token){
+     centered=p.focusToken;
+     const target=xyz(token.x,token.y,(token.altitude??0)/activeFrame.scale/SCALE);
+     camera.position.add(target.clone().sub(controls.target));
+     controls.target.copy(target);controls.update();
+    }
+   }
    if(updateDaylight(p.timeOfDay,p.scene.lighting,now,reduced.matches))invalidate();
    if(drag.current&&p.revokedDrag?.gestureId===drag.current.gestureId){drag.current=null;controls.enabled=true;}
    const held=new Set<string>(),active=new Set<string>(),time=Date.now();
@@ -501,8 +512,6 @@ export default function Map3D(props:Props){
     const prone=!pending&&(p.systemId==='d20'?isProne(token):token.hp<=0);
     const dead=!pending&&p.systemId==='d20'&&deathSaves(token)?.status==='dead';
     if(animators.get(mesh)?.update(delta,moving,prone,dead))invalidate();
-    const label=health.get(mesh);
-    if(label)label.bar.position.y=label.name.position.y-.34;
    }
    for(const {token,mesh,to} of upperTokens)animate(token,mesh,to);
    for(const token of p.scene.tokens){
@@ -527,6 +536,7 @@ export default function Map3D(props:Props){
    const cueIds=new Set(playing.map(effect=>effect.id)),labelIds=new Set<string>();
    for(const id of cues.keys())if(!cueIds.has(id))cues.delete(id);
    controls.update();
+   screenUp.set(0,1,0).applyQuaternion(camera.quaternion);
    fx.begin(camera);
    for(const zone of zones)paintZone(fx.brush,zone,now/1000,quiet);
    for(const status of statuses)paintStatus(fx.brush,status,now/1000,quiet);
@@ -549,8 +559,10 @@ export default function Map3D(props:Props){
       labels.set(key,label);world.add(label);
      }
      label.material.opacity=Math.min(1,progress*12,(1-progress)*3.2);
-     label.position.copy(token.position);
-     label.position.y+=(health.get(token)?.name.position.y??.8)+.59+(quiet?0:progress*.52);
+     const billboard=billboards.get(token)!;
+     billboard.getWorldPosition(label.position);
+     const clearance=billboard.scale.y*(1-billboard.center.y)+label.scale.y/2+.08;
+     label.position.addScaledVector(screenUp,clearance+(quiet?0:progress*.52));
     }
    }
    for(const [id,label] of labels)if(!labelIds.has(id)){

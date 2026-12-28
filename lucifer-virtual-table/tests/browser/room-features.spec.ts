@@ -46,15 +46,19 @@ test('a GM requests any attribute with individual bonuses and the players answer
    await expect(page.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:15000});
    return page;
   }));
-  await a.getByRole('tab',{name:'Герои'}).click();
+  await a.setViewportSize({width:390,height:844});
+  const aActions=a.getByRole('navigation',{name:'Действия за столом'});
+  await aActions.getByRole('button',{name:'Герой',exact:true}).click();
   await b.getByRole('button',{name:'Полный экран',exact:true}).click();
   await expect(b.locator(':fullscreen')).toHaveClass(/board/);
   await host.getByRole('button',{name:'Запросить бросок',exact:true}).click();
   const form=host.getByRole('dialog',{name:'Запрос броска'});
-  await form.getByLabel('Характеристика',{exact:true}).fill('Выдержка');
+  await form.getByLabel('Навык или характеристика',{exact:true}).fill('Выдержка');
   await form.getByLabel('Сложность (необязательно)',{exact:true}).fill('15');
   await form.getByRole('checkbox',{name:/Эйлин/}).check();
   await form.getByRole('checkbox',{name:/Торин/}).check();
+  await expect(form.getByRole('spinbutton',{name:'Бонус Эйлин'})).toBeHidden();
+  await form.getByText('Особые условия и бонусы',{exact:true}).click();
   await expect(form.getByRole('spinbutton',{name:'Бонус Эйлин'})).toHaveValue('5');
   await expect(form.getByRole('spinbutton',{name:'Бонус Торин'})).toHaveValue('2');
   await form.getByRole('spinbutton',{name:'Бонус Торин'}).fill('-2');
@@ -66,7 +70,7 @@ test('a GM requests any attribute with individual bonuses and the players answer
   }
   await expect(host.getByText('Запись в чате 16',{exact:true})).toBeVisible({timeout:20000});
 
-  const aNotice=a.getByRole('button',{name:'Открыть запрос броска'});
+  const aNotice=aActions.getByRole('button',{name:'События · вас ждёт проверка'});
   const bNotice=b.locator(':fullscreen').getByRole('button',{name:'Открыть чат',exact:true});
   await expect(aNotice).toBeVisible({timeout:20000});
   await expect(bNotice).toHaveClass(/check-notification/,{timeout:20000});
@@ -95,6 +99,7 @@ test('a GM requests any attribute with individual bonuses and the players answer
   await group.scrollIntoViewIfNeeded();
   await host.screenshot({path:testInfo.outputPath('group-check.png')});
   await a.reload();
+  await aActions.getByRole('button',{name:'События',exact:true}).click();
   const answered=a.getByRole('region',{name:'Проверка Выдержка'});
   await expect(answered.getByLabel('Итог Эйлин')).toHaveText(String(aelin.result!.total));
   await expect(answered.getByRole('button',{name:'Бросить за Эйлин'})).toHaveCount(0);
@@ -132,6 +137,9 @@ test('party claims heroes, plays from sheets, shares a private clue and restores
   await player.getByRole('button',{name:'Выбрать героя'}).click();
   await player.locator('.quick-heroes button').filter({hasText:'Эйлин'}).click();
   await expect(modal).toBeVisible();
+  await expect(modal.getByRole('heading',{name:'Быстрая проверка'})).toBeVisible();
+  await expect(modal.getByLabel('Здоровье',{exact:true})).toBeHidden();
+  await player.screenshot({path:info.outputPath('hero-overview.png')});
   await modal.getByRole('button',{name:'Броски',exact:true}).click();
   await player.screenshot({path:info.outputPath('hero-skills.png')});
   await modal.getByRole('button',{name:/Скрытность/}).click();
@@ -156,6 +164,8 @@ test('party claims heroes, plays from sheets, shares a private clue and restores
   await host.getByRole('button',{name:'Журнал кампании',exact:true}).click();
   const journal=host.getByRole('dialog',{name:'Журнал кампании'});
   await journal.getByRole('button',{name:/Записка в промокшей лодке/}).click();
+  await expect(journal.locator('.note-reading')).toContainText('Элдор');
+  await journal.getByRole('button',{name:'Редактировать'}).click();
   await journal.getByLabel('Кому доступно').selectOption({label:'Лина'});
   await journal.getByText('Секретная метка на карте').click();
   await journal.getByRole('button',{name:'Отметить на текущей сцене'}).click();
@@ -174,10 +184,10 @@ test('party claims heroes, plays from sheets, shares a private clue and restores
   await expect(player.locator('.handout-stage')).toHaveCount(0);
   expect(JSON.stringify(await (await a.request.get(path)).json())).not.toContain('"marker":');
   await host.getByRole('button',{name:/Метка ведущего · Записка/}).click();
-  await expect(journal.getByLabel('Название',{exact:true})).toHaveValue('Записка в промокшей лодке');
+  await expect(journal.getByRole('heading',{name:'Записка в промокшей лодке'})).toBeVisible();
   await journal.getByRole('button',{name:'Закрыть окно'}).click();
   await player.reload();
-  await player.getByRole('button',{name:'Сводка партии'}).click();
+  await player.getByRole('button',{name:'Приключение'}).click();
   await expect(player.locator('.summary-notes')).toHaveCount(2);
   await player.getByRole('button',{name:/Записка в промокшей лодке/}).click();
   await expect(player.locator('.note-reading')).toContainText('Элдор');
@@ -198,6 +208,7 @@ test('party claims heroes, plays from sheets, shares a private clue and restores
   await host.getByRole('button',{name:'Убрать в резерв'}).click();
   await expect(player.locator('[data-token="sentinel"]')).toHaveCount(0);
   await host.getByRole('button',{name:'Начать бой',exact:true}).click();
+  await host.getByRole('button',{name:'Очередь',exact:true}).click();
   await expect(host.locator('.combatant')).toHaveCount(3);
   await host.getByRole('button',{name:'Ввести подкрепление'}).click();
   await expect(host.locator('.combatant')).toHaveCount(4);
@@ -348,7 +359,7 @@ test('the battle panel keeps each token’s aim and previews the spell footprint
  await target.selectOption('sentinel');
  await expect(page.locator('.map-svg .ability-area[data-area-shape="sphere"] circle').first()).toHaveAttribute('r','240');
  await expect(page.locator('.battle-panel')).toContainText('радиус 6 м');
- await page.getByRole('button',{name:'Снять цель'}).click();
+ await target.selectOption('');
  await expect(page.locator('.map-svg .ability-area')).toHaveCount(0);
  await page.locator('[data-token="thor"]').click();
  await expect(target).toHaveValue('sentinel');
@@ -360,17 +371,18 @@ test('a combatant at 0 HP can roll exactly one death save on its turn',async({pa
  await page.locator('[data-token="aelin"]').dblclick();
  const sheet=page.getByRole('dialog',{name:'Эйлин'});
  await expect(sheet).toBeVisible();
+ await sheet.getByRole('button',{name:'Изменить лист'}).click();
  await sheet.getByLabel('Здоровье',{exact:true}).fill('0');
  await sheet.getByRole('button',{name:'Сохранить',exact:true}).click();
  await page.getByRole('tab',{name:'Бой',exact:true}).click();
  await page.getByRole('button',{name:'Начать бой',exact:true}).click();
  const save=page.getByRole('button',{name:'Спасбросок от смерти'});
  await expect(save).toBeVisible();
- await expect(page.getByRole('button',{name:'Конец хода'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Следующий ход',exact:true})).toBeDisabled();
  await save.click();
  await expect(page.locator('.battle-log')).toContainText('Спасбросок от смерти');
  await expect(save).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Конец хода'})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Следующий ход',exact:true})).toBeEnabled();
 });
 
 test('erase one fog mark and save personal maps, light settings, portraits and GLB',async({browser,baseURL})=>{
@@ -398,7 +410,7 @@ test('erase one fog mark and save personal maps, light settings, portraits and G
   await expect(dialog.getByLabel('Вписывание карты')).toHaveValue('contain');
   await dialog.getByLabel('Цвет общего света').fill('#a3c4ea');
   await dialog.getByRole('button',{name:'Сохранить сцену'}).click();
-  await expect(page.locator('.map-svg image[preserveAspectRatio="xMidYMid meet"]')).toHaveCount(1);
+  await expect(page.locator('.board-art-layer image[preserveAspectRatio="xMidYMid meet"]')).toHaveCount(1);
   await page.getByRole('button',{name:'Редактор карт',exact:true}).click();
   await dialog.getByRole('button',{name:'Объекты',exact:true}).click();
   await dialog.getByRole('button',{name:'Факел',exact:true}).click();

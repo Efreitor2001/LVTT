@@ -1,3 +1,4 @@
+import {memo} from 'react';
 import type {Scene} from '../../lib/game/types';
 import {mapDrawings} from '../../lib/game/drawings';
 import {mapSize} from '../../lib/game/map-space';
@@ -5,7 +6,7 @@ import {exploredStrips} from '../../lib/game/exploration';
 import {visionPolygon,visionSources} from '../../lib/game/vision';
 import MapArtwork from './MapArtwork';
 
-export function BoardArtwork({scene,prefix,floorOnly=false}:{scene:Scene;prefix:string;floorOnly?:boolean}){
+export const BoardArtwork=memo(function BoardArtwork({scene,prefix,floorOnly=false}:{scene:Scene;prefix:string;floorOnly?:boolean}){
  const {width,height}=mapSize(scene.mapData);
  return <>
   <rect width={width} height={height} fill={scene.mapData?.background??'#252b29'}/>
@@ -13,9 +14,9 @@ export function BoardArtwork({scene,prefix,floorOnly=false}:{scene:Scene;prefix:
    preserveAspectRatio={scene.mapFit==='contain'?'xMidYMid meet':'xMidYMid slice'}/>}
   {scene.mapData&&<MapArtwork document={scene.mapData} prefix={prefix} floorOnly={floorOnly}/>}
  </>;
-}
+});
 
-export function GridArtwork({scene,id}:{scene:Pick<Scene,'grid'|'gridSize'|'mapData'>;id:string}){
+export const GridArtwork=memo(function GridArtwork({scene,id}:{scene:Pick<Scene,'grid'|'gridSize'|'mapData'>;id:string}){
  const {width,height}=mapSize(scene.mapData),size=scene.gridSize,origin=scene.mapData?.gridOrigin;
  if(scene.grid==='none')return null;
  const hex=scene.grid==='hex',span=Math.sqrt(3)*size,half=span/2;
@@ -23,9 +24,9 @@ export function GridArtwork({scene,id}:{scene:Pick<Scene,'grid'|'gridSize'|'mapD
  return <g pointerEvents="none"><defs><pattern id={id} x={origin?.x} y={origin?.y} width={hex?span:size} height={hex?size*3:size} patternUnits="userSpaceOnUse">
   <path d={path} fill="none" stroke="#f4dfad" strokeOpacity=".22" strokeWidth="1.2"/>
  </pattern></defs><rect width={width} height={height} fill={`url(#${id})`}/></g>;
-}
+});
 
-export function FogArtwork({scene,userId,id,gm}:{scene:Scene;userId:string;id:string;gm:boolean}){
+export const FogArtwork=memo(function FogArtwork({scene,userId,id,gm}:{scene:Scene;userId:string;id:string;gm:boolean}){
  const {width,height}=mapSize(scene.mapData);
  return <g pointerEvents="none">
   <defs><mask id={id} x="0" y="0" width={width} height={height} maskUnits="userSpaceOnUse">
@@ -38,4 +39,4 @@ export function FogArtwork({scene,userId,id,gm}:{scene:Scene;userId:string;id:st
   </mask></defs>
   <rect width={width} height={height} fill="#0c1014" opacity={gm?.58:.98} mask={`url(#${id})`}/>
  </g>;
-}
+});

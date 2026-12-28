@@ -128,13 +128,16 @@
 .spell-selection small { display: block; margin-top: 3px; color: var(--ink-muted); }
 
 .battle-panel {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--outline);
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
 }
+.battle-form-body { display: grid; align-content: start; min-width: 0; gap: 9px; }
 
 .battle-actor h3 { font-size: 17px; font-weight: 700; }
 .turn-label { color: var(--action); font-size: 12px; }
+.battle-actor { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.battle-panel .battle-resources { margin: 0 0 3px; }
 
 .battle-resources > span {
   display: flex;
@@ -148,31 +151,52 @@
   text-decoration: line-through;
 }
 
-.battle-panel > label {
-  display: block;
-  margin: 10px 0;
+.battle-form-body > label, .battle-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
   color: var(--ink-muted);
   font-size: 12px;
 }
 
-.battle-panel select { margin-top: 5px; }
+.battle-panel select { min-width: 0; }
+.battle-field select { width: 100%; min-height: 40px; }
+.battle-choice-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); align-items: start; gap: 8px; }
+.battle-choice-grid > :only-child { grid-column: 1 / -1; }
+.battle-target { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 5px; min-width: 0; }
+.battle-target .aim-button { min-height: 40px; padding-inline: 9px; white-space: nowrap; }
+.battle-target .aim-caption { grid-column: 1 / -1; }
+.battle-target-list { min-width: 0; margin: 0; padding: 8px 0 0; border: 0; }
+.battle-target-list legend { padding: 0; color: var(--ink-muted); font-size: 12px; }
+.battle-target-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(132px,100%),1fr)); gap: 7px; }
+.battle-target-option { min-height: 40px; padding: 5px 8px; border: 1px solid var(--outline); border-radius: 7px; background: var(--surface); }
+.battle-target-option:has(:checked) { border-color: var(--action-outline); background: var(--action-tint); }
+.battle-target-option span { min-width: 0; overflow-wrap: anywhere; }
+.battle-extra { margin: 0; padding: 7px 10px; border: 1px solid var(--outline); border-radius: 8px; }
+.battle-extra summary { min-height: 21px; cursor: pointer; }
+.battle-extra-controls { display: grid; gap: 7px; padding-top: 7px; }
+.battle-action-meta { margin: 0; color: var(--ink-muted); font-size: 12px; }
+.battle-submit { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap: 6px 9px; align-items: center; }
+.battle-submit:has(.cast-button:first-child) { grid-template-columns: minmax(0,1fr); }
+.battle-submit .cast-button { min-height: 42px; }
+.battle-submit .audience select { min-height: 42px; font-size: 12px; }
+.battle-action-hint { grid-column: 1 / -1; margin: 0; color: var(--ink-muted); font-size: 12px; }
 
 .ability-description {
-  margin-top: 10px;
-  padding: 9px;
-  border: 1px solid var(--outline);
-  border-radius: var(--radius);
-  background: var(--surface);
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
 }
 
-.ability-description > strong { font-weight: 650; }
-.ability-description > small { display: block; margin-top: 4px; color: var(--ink-muted); }
+.ability-description summary { color: var(--ink-muted); cursor: pointer; }
 .ability-description details { margin: 7px 0 0; padding: 0; border: 0; }
 .ability-description p { font-size: 12px; color: var(--ink-muted); white-space: pre-line; }
 
 .basic-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit,minmax(85px,1fr));
   gap: 6px;
   margin: 10px 0;
 }
@@ -191,7 +215,101 @@
 }
 
 .basic-actions button:hover:not(:disabled) { background: var(--hover); }
-.basic-actions button:last-child { grid-column: 1 / -1; }
+
+.combat-navigation { display: grid; gap: 7px; padding: 10px 13px 8px; border-bottom: 1px solid var(--outline); }
+.combat-round { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.combat-round span { color: var(--ink-muted); font-size: 12px; white-space: nowrap; }
+.combat-round strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combat-round button { margin-left: auto; min-width: 0; }
+.combat-views {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 5px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--input);
+}
+.combat-views button { min-height: 34px; border-radius: 6px; color: var(--ink-muted); font-size: 12px; font-weight: 650; }
+.combat-views button[aria-pressed="true"] { color: var(--action); background: var(--action-tint); }
+.combat-workspace { padding-top: 9px; }
+.combat-workspace .battle-panel { margin-top: 0; }
+.combat-workspace > section[hidden] { display: none; }
+.combat-workspace:has(> #combat-view-action:not([hidden]) > .battle-panel) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+#combat-view-action:not([hidden]):has(> .battle-panel),
+#combat-view-action > .battle-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+#combat-view-action > .vitality-card { flex: none; margin: 8px 13px 0; }
+#combat-view-action .battle-form-body { flex: 1; overflow: auto; padding: 10px 13px; scrollbar-width: thin; }
+#combat-view-action .battle-submit { flex: none; padding: 8px 13px; border-top: 1px solid var(--outline); background: var(--paper); }
+.combat-wait { display: grid; grid-template-columns: 22px minmax(0,1fr); align-items: start; gap: 7px 9px; padding: 12px 3px; }
+.combat-wait > svg, .combat-wait p { color: var(--ink-muted); }
+.combat-wait :is(h3,p) { margin: 0; }
+.combat-wait h3 { font-size: 15px; }
+.combat-wait p { margin-top: 4px; font-size: 12px; }
+.combat-wait-actions { display: flex; grid-column: 2; flex-wrap: wrap; gap: 6px; }
+.combat-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 7px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--outline);
+  background: var(--paper);
+}
+.combat-toolbar .turn-next { min-height: 42px; border-color: var(--action-outline); color: var(--action); }
+.combat-toolbar > .secondary:first-child { margin-right: auto; }
+.ruling-short { display: none; }
+.combat-settings { margin: 10px 0; }
+.combat-settings .secondary { margin: 6px 6px 0 0; }
+.map-aim-instruction {
+  position: absolute;
+  z-index: 8;
+  inset: auto auto calc(var(--board-inset) + 104px) 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 5px 7px 5px 10px;
+  border: 1px solid var(--action-outline);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--action);
+}
+@media (min-width: 1060px) {
+  .app-shell[data-game-tab="combat"][data-combat-active="true"]:not(.activity-closed) {
+    --activity-size: clamp(410px,34vw,520px);
+  }
+}
+@media (min-width: 801px) and (max-width: 1059px) {
+  .app-shell[data-game-tab="combat"][data-combat-active="true"]:not(.activity-closed) { --activity-size: min(440px,46vw); }
+}
+@media (max-width: 800px) {
+  .combat-views button, .battle-field select, .battle-target .aim-button,
+  .battle-submit .cast-button, .battle-submit .audience select, .battle-target-option { min-height: 44px; }
+  .combat-workspace { padding-bottom: 9px; }
+  .combat-toolbar { padding-block: 7px; }
+  .combat-toolbar .turn-next { min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .battle-target .aim-button span { display: none; }
+}
+@media (max-width: 355px) {
+  .ruling-full { display: none; }
+  .ruling-short { display: inline; }
+}
 
 .battle-log details { margin: 6px 0; padding: 8px; }
 .battle-log summary { display: flex; align-items: center; gap: 5px; }

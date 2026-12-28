@@ -1,6 +1,7 @@
 import {useId,useRef,useState,type FormEvent} from 'react';
 import {ClipboardCheck,Dices} from 'lucide-react';
 import {Reveal} from './Audience';
+import {Portrait} from './Board';
 import {verdictLabels} from '../../lib/game/rulings';
 import {answered,canAnswerCheck,checkPassed,contestOutcome,groupOutcome} from '../../lib/game/checks';
 import {attributeModifier,checkBase,skills} from '../../lib/game/tokens';
@@ -59,52 +60,62 @@ export function CheckRequestForm({world,pending,notice,command,onClose,initialAc
  }
 
  return <form className="check-request-form" onSubmit={submit}>
-  <div className="form-grid">
-   <label>Характеристика<input required list={attributeList} maxLength={100} value={attribute} onChange={event=>{
+  <div className="check-essentials form-grid">
+   <label>Навык или характеристика<input required list={attributeList} maxLength={100} value={attribute} onChange={event=>{
     setAttribute(event.target.value);setModifiers({});
    }}/></label>
    <datalist id={attributeList}>{options.map(name=><option key={name} value={name}/>)}</datalist>
-   {passive?<small>Основа 10. Преимущество даёт +5, помеха −5. Итог увидит только мастер.</small>:<label>Формула броска<input required maxLength={300} value={formula} onChange={event=>setFormula(event.target.value)}/></label>}
+   {!contest&&<label>Сложность (необязательно)<input type="number" step="any" value={difficulty} placeholder="Например, 15" onChange={event=>{
+    setDifficulty(event.target.value);if(event.target.value==='')setGroup(false);
+   }}/></label>}
   </div>
-  <div className="form-grid">
-   {!contest&&<label>Сложность (необязательно)<input type="number" step="any" value={difficulty} onChange={event=>setDifficulty(event.target.value)}/></label>}
-   {difficulty!==''&&<label>Условие успеха<select value={comparison} onChange={event=>setComparison(event.target.value==='lte'?'lte':'gte')}>
-    <option value="gte">Не меньше сложности</option><option value="lte">Не больше сложности</option>
-   </select></label>}
-  </div>
-  {difficulty!==''&&<label className="check-label"><input type="checkbox" checked={publicDifficulty} onChange={event=>setPublicDifficulty(event.target.checked)}/>Показать сложность игрокам</label>}
-  {system.id==='d20'&&<label className="check-label"><input type="checkbox" checked={passive} onChange={e=>setPassive(e.target.checked)}/>Пассивная проверка без броска</label>}
-  {!passive&&<label>Кто увидит результат<select value={mode} onChange={e=>setMode(e.target.value)}>
-   <option value="personal">Каждый свой и мастер</option>
-   <option value="all">Весь стол</option>
-   <option value="blind">Вслепую · игроки бросают, итог у мастера</option>
-   <option value="secret">Тайно · мастер бросает за героев</option>
-  </select></label>}
-  {system.id==='d20'&&<label className="check-label"><input type="checkbox" checked={contest} onChange={e=>{
-   setContest(e.target.checked);setGroup(false);setModifiers({});setDifficulty('');
-  }}/>Встречная проверка · выберите двоих и укажите навыки</label>}
-  {difficulty!==''&&<label className="check-label"><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/>Групповая проверка · достаточно половины успехов</label>}
   <fieldset className="check-targets">
-   <legend>Участники и бонусы</legend>
+   <legend>Кто проходит проверку</legend>
    {onScene.length>1&&<button type="button" className="secondary check-select-all" onClick={()=>setSelected(previous=>[...new Set([...previous,...onScene.map(target=>target.key)])])}>
     Все герои на сцене
    </button>}
    {!candidates.length&&<p className="muted">Добавьте героев на сцену и назначьте их игрокам.</p>}
-   {candidates.map(({key,token,scene,owner})=>{
-    const checked=selected.includes(key);
-    return <div className="check-target" key={key}>
-     <label className="check-label check-target-name">
-      <input type="checkbox" checked={checked} onChange={event=>{
-       const enabled=event.target.checked;
-       setSelected(previous=>enabled?[...previous,key]:previous.filter(value=>value!==key));
-      }}/>
-      <span><strong>{token.name}</strong><small>{owner?.name??'Ведущий'}{scene.id!==state.activeScene?' · '+scene.name:''}</small></span>
-     </label>
-     {checked&&contest&&<label>Навык<input aria-label={'Навык '+token.name} list={attributeList} maxLength={100}
+   <div className="check-people">
+    {candidates.map(({key,token,scene,owner})=><label className="check-person" key={key}>
+     <input type="checkbox" checked={selected.includes(key)} onChange={event=>{
+      const enabled=event.target.checked;
+      setSelected(previous=>enabled?[...previous,key]:previous.filter(value=>value!==key));
+     }}/>
+     <span className="check-person-portrait" aria-hidden="true"><Portrait token={token} size={32}/></span>
+     <span><strong>{token.name}</strong><small>{owner?.name??'Мастер'}{scene.id!==state.activeScene?' · '+scene.name:''}</small></span>
+    </label>)}
+   </div>
+  </fieldset>
+  <details className="check-options">
+   <summary>Особые условия и бонусы</summary>
+   <div className="form-grid">
+    {passive?<small>Основа 10. Преимущество даёт +5, помеха −5. Итог увидит только мастер.</small>:<label>Формула броска<input required maxLength={300} value={formula} onChange={event=>setFormula(event.target.value)}/></label>}
+    {!passive&&<label>Кто увидит результат<select value={mode} onChange={e=>setMode(e.target.value)}>
+     <option value="personal">Каждый свой и мастер</option>
+     <option value="all">Весь стол</option>
+     <option value="blind">Вслепую · игроки бросают, итог у мастера</option>
+     <option value="secret">Тайно · мастер бросает за героев</option>
+    </select></label>}
+   </div>
+   {difficulty!==''&&<><label>Условие успеха<select value={comparison} onChange={event=>setComparison(event.target.value==='lte'?'lte':'gte')}>
+    <option value="gte">Не меньше сложности</option><option value="lte">Не больше сложности</option>
+   </select></label>
+    <label className="check-label"><input type="checkbox" checked={publicDifficulty} onChange={event=>setPublicDifficulty(event.target.checked)}/>Показать сложность игрокам</label>
+    <label className="check-label"><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/>Групповая проверка · достаточно половины успехов</label>
+   </>}
+   {system.id==='d20'&&<>
+    <label className="check-label"><input type="checkbox" checked={passive} onChange={e=>setPassive(e.target.checked)}/>Пассивная проверка без броска</label>
+    <label className="check-label"><input type="checkbox" checked={contest} onChange={e=>{
+     setContest(e.target.checked);setGroup(false);setModifiers({});setDifficulty('');
+    }}/>Встречная проверка · выберите двоих и укажите навыки</label>
+   </>}
+   {targets.map(({key,token})=><div className="check-target" key={key}>
+     <strong className="check-target-name">{token.name}</strong>
+     {contest&&<label>Навык<input aria-label={'Навык '+token.name} list={attributeList} maxLength={100}
       value={skillsByHero[key]??attribute} onChange={e=>{
        setSkillsByHero({...skillsByHero,[key]:e.target.value});const next={...modifiers};delete next[key];setModifiers(next);
       }}/></label>}
-     {showCircumstances&&checked&&<label className="check-circumstance">Условия
+     {showCircumstances&&<label className="check-circumstance">Условия
       <select aria-label={'Условия '+token.name} value={circumstances[key]??''} onChange={e=>{
        const value=e.target.value;
        setCircumstances(previous=>({...previous,[key]:value}));
@@ -113,17 +124,17 @@ export function CheckRequestForm({world,pending,notice,command,onClose,initialAc
       </select>
      </label>}
      <label className="check-target-bonus">Бонус
-      <input type="number" step="any" aria-label={'Бонус '+token.name} disabled={!checked}
+      <input type="number" step="any" aria-label={'Бонус '+token.name}
        value={modifiers[key]??attributeModifier(token,contest&&skillsByHero[key]||attribute)} onChange={event=>{
         const value=event.target.value;
         setModifiers(previous=>({...previous,[key]:value}));
        }}/>
      </label>
-    </div>;
-   })}
-  </fieldset>
+   </div>)}
+  </details>
   {notice&&<p role="alert" className="form-error">{notice}</p>}
   <div className="modal-actions">
+   <span className="muted" aria-live="polite">{targets.length?'Выбрано: '+targets.length:'Выберите участников'}</span>
    <button className="primary" disabled={pending||!targets.length||!attribute.trim()||!passive&&!formula.trim()}>
     {pending?'Отправляем…':passive?'Рассчитать тайно':mode==='secret'?'Бросить тайно':'Запросить бросок'}
    </button>

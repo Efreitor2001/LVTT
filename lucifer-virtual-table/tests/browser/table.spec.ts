@@ -26,6 +26,7 @@ test('demo table: dice physics, formulas, character sheet and combat',async({pag
  await expect(page.locator('.roll-card')).toHaveCount(1);
  await page.getByRole('tab',{name:'Герои',exact:true}).click();
  await page.locator('.character-card').filter({hasText:'Эйлин'}).click();
+ await page.getByRole('button',{name:'Изменить лист'}).click();
  await page.getByLabel('Здоровье',{exact:true}).fill('17');
  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
  await expect(page.locator('.character-card').filter({hasText:'Эйлин'})).toContainText('17 / 28');
@@ -48,9 +49,11 @@ test('mobile layout fits viewport and keeps scenes, dice and the account accessi
  await expect(page.getByRole('heading',{name:'Тихий лес',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Свернуть панель кампании'}).click();
  await expect(page.locator('#campaign-sidebar')).toBeHidden();
+ await page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:'Бросок',exact:true}).click();
  await page.getByRole('button',{name:'Выбрать d100',exact:true}).click();
  await expect(page.getByRole('textbox',{name:'Формула броска'})).toHaveValue('1d100');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ await page.getByRole('button',{name:'Закрыть броски'}).click();
  await page.getByRole('link',{name:'Личный кабинет',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Миры меняются. Ваши истории остаются.'})).toBeVisible();
 });
