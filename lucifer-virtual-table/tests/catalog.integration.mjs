@@ -42,10 +42,11 @@ for(const row of subclasses){
  if(command.classId==='wizard')caster=token;
 }
 for(const section of ['classes','races','subclasses','subraces','spells'])for(const row of options[section])ru(row.name,section);
-assert.equal(options.spells.length,spells.length);
-const {actions}=await post({kind:'actions',actor:{...caster,abilities:spells.map(s=>s.index)}});
+const spellIds=[...spells.map(s=>s.index),'cloud-of-daggers'].sort();
+assert.deepEqual(options.spells.map(s=>s.id).sort(),spellIds);
+const {actions}=await post({kind:'actions',actor:{...caster,abilities:spellIds}});
 const magic=actions.filter(a=>a.id.startsWith('spell:'));
-assert.equal(magic.length,spells.length);
+assert.deepEqual(magic.map(a=>a.id.slice(6)).sort(),spellIds);
 for(const action of magic){
  ru(action.name,action.id);
  if(/undefined|NaN|[a-z]{2,}/i.test(action.description))issues.push(action.id+' '+action.description);

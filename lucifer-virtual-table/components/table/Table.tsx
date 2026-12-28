@@ -1049,16 +1049,16 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        </button>
       </form>
      </div>
-     {macroToken&&<div className="roll-context">
+     <div className="roll-context">
      <div className="macro-bar">
-      <h2 className="macro-heading" title={macroToken?.name}>Макросы<span>{macroToken.name}</span></h2>
+      <h2 className="macro-heading" title={macroToken?.name}>Макросы<span>{macroToken?.name}</span></h2>
       <div className="macro-buttons" role="group" aria-label={macroToken?'Макросы '+macroToken.name:'Макросы персонажа'}>
        {macros.map(m => (
         <button key={m.id} onClick={() => void roll(m.formula)} title={m.formula} disabled={rolling}>
          {m.name}<code>{m.formula}</code>
         </button>
        ))}
-       {macros.length===0&&<span className="macro-empty">Нет макросов</span>}
+       {macros.length===0&&<span className="macro-empty">{macroToken?'Нет макросов':'Выберите персонажа'}</span>}
       </div>
       {macroToken&&(
        <button className="icon-button" aria-label="Настроить макросы" title="Настроить макросы" onClick={()=>{
@@ -1069,7 +1069,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        </button>
       )}
      </div>
-     </div>}
+     </div>
     </section>
    </main>
 

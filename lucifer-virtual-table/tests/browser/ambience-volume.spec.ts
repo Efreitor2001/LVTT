@@ -87,6 +87,7 @@ test('the volume control opens by tapping on a phone',async({browser})=>{
   const page=await context.newPage();
   await page.goto('/table?demo=1');
   await expect(page.locator('.app-shell')).toHaveAttribute('data-ready','true');
+  await page.getByRole('button',{name:'Показать панель кампании'}).tap();
   const knob=page.getByRole('button',{name:'Настроить громкость'});
   await knob.tap();
   const slider=page.getByRole('slider',{name:'Громкость атмосферы'});

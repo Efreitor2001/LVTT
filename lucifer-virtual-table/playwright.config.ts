@@ -5,6 +5,7 @@ export default defineConfig({
   workers: 1,
   timeout: 45000,
   use: {
+    actionTimeout: 15000,
     baseURL: process.env.VTT_TEST_URL ?? 'http://127.0.0.1:5173',
     headless: true,
     channel: process.env.VTT_TEST_BROWSER ?? 'msedge',

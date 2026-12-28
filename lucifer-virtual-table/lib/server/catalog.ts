@@ -191,7 +191,10 @@ function legendaryActions(monster:Monster,native:BattleAction[]):BattleAction[]{
   const nativeIndex=monster.actions.findIndex(a=>a.name===(sourceName[label]??label));
   const attack=native[nativeIndex];
   const base:BattleAction=attack?.kind==='attack'?attack:{id:'',name:'',description:'',kind:'utility',cost:'action',range:0,damage:[],effect:'utility',level:0,automated:false};
-  return {...base,id:'legendary:'+index,name:russianName('moves',label),description:actionText(action)||'Условия действия разрешает ведущий.',
+  // The dictionary includes the action cost, which the combat panel displays separately.
+  const translated=russianName('moves',action.name);
+  const name=translated===action.name?russianName('moves',label):translated.replace(/\s*\(\d+ действи[еяй]\)$/u,'');
+  return {...base,id:'legendary:'+index,name,description:actionText(action)||'Условия действия разрешает ведущий.',
    originalDescription:action.desc,legendaryCost:cost};
  });
 }

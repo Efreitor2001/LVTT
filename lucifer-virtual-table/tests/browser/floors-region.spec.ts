@@ -394,7 +394,7 @@ test('fighter spends Second Wind in a sheet, reconnects and recovers only after 
    await page.goto('/table?world='+path.split('/').at(-1));
    await expect(page.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:15000});
    await page.getByRole('tab',{name:'Герои',exact:true}).click();
-   await page.locator('.character-card').filter({hasText:'Торин'}).click();
+   await page.getByRole('button',{name:'Открыть лист · Торин',exact:true}).click();
    await page.getByRole('button',{name:'Класс',exact:true}).click();
   };
   await open();

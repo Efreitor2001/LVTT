@@ -47,18 +47,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run db:migrate
-      - run: node tests/account-mail.integration.mjs
-      - name: Test browser and API flows
-        env:
-          AUTH_SECURE_COOKIE: 'false'
-        run: |
-          node scripts/serve-production.mjs &
-          app_pid=$!
-          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/api/health
-          npm run test:e2e
-          npm run test:integration
+      - name: Test browser, API and mail flows in isolated databases
+        run: npm run test:campaign
 
   production-container:
     runs-on: ubuntu-latest
