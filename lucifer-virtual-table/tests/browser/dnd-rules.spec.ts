@@ -7,14 +7,17 @@ test('the GM changes initiative and adjusts an attack from the table, then undoe
  await page.locator('.app-shell[data-ready=true]').waitFor();
  await page.getByRole('tab',{name:'Бой',exact:true}).click();
  await page.getByRole('button',{name:'Начать бой',exact:true}).click();
+ await page.getByRole('button',{name:'Очередь',exact:true}).click();
  await page.getByText('Изменить инициативу',{exact:true}).click();
  await page.getByRole('combobox',{name:'Участник очереди',exact:true}).selectOption('sentinel');
  await page.getByRole('spinbutton',{name:'Значение инициативы'}).fill('50');
  await page.getByRole('button',{name:'Установить инициативу'}).click();
  await expect(page.locator('.combatant').first()).toContainText('Страж храма');
  await expect(page.locator('.combatant.active')).toContainText('Эйлин');
+ await page.getByRole('button',{name:'Действие',exact:true}).click();
  await page.getByLabel('Боевое действие',{exact:true}).selectOption('weapon');
  await page.getByLabel('Цель боевого действия',{exact:true}).selectOption('sentinel');
+ await page.getByText('Дополнительно',{exact:true}).click();
  await page.getByText('Поправка мастера к действию',{exact:true}).click();
  await page.getByRole('combobox',{name:'Исход атаки',exact:true}).selectOption('hit');
  await page.getByRole('spinbutton',{name:'Итоговый урон за одно срабатывание'}).fill('7');
@@ -114,6 +117,7 @@ test('the GM casts Cloud of Daggers and changes its next pulse from the battle p
   await page.getByRole('button',{name:'Применить',exact:true}).click();
   const foe=page.locator('.combatant').filter({hasText:'Страж храма'});
   await expect(foe).toContainText('36 / 36');
+  await page.getByText('Дополнительно',{exact:true}).click();
   await page.getByText('Поправка мастера к зоне',{exact:true}).click();
   await page.getByRole('spinbutton',{name:'Итоговый урон за срабатывание',exact:true}).fill('5');
   await page.getByRole('button',{name:'Применить поправку к зоне',exact:true}).click();

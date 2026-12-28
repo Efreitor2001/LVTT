@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Map as MapIcon,BookOpen,Bookmark,Download,Upload,Eye,LockKeyhole,Plus,ScrollText,Trash2,Users,X} from 'lucide-react';
+import {Map as MapIcon,BookOpen,Bookmark,Download,Upload,Eye,LockKeyhole,MapPin,Pencil,Plus,ScrollText,Trash2,Users,X} from 'lucide-react';
 import type {Command,Journal,Scene,World} from '../../lib/game/types';
 import {availableHero} from '../../lib/game/session';
 import {assetUploads} from '../../lib/game/assets';
@@ -76,33 +76,50 @@ export function JournalEditor({world,initialId,activeFloor,command,pending,uploa
 }){
  const notes=world.state.journal,gm=world.role==='gm';
  const [draft,setDraft]=useState<Journal>(()=>notes.find(n=>n.id===initialId)??notes[0]??blankNote());
+ const [editing,setEditing]=useState(gm&&notes.length===0);
  const [working,setWorking]=useState(false);
  const location=world.state.scenes.find(s=>s.id===world.state.activeScene)!;
  const markerScene=world.state.scenes.find(s=>s.id===draft.marker?.sceneId);
  const bounds=mapSize(floorMap(location,activeFloor).mapData);
- const selected=gm?draft:notes.find(n=>n.id===draft.id)??notes[0];
+ const selected=editing?draft:notes.find(n=>n.id===draft.id)??notes[0];
  const patch=(changes:Partial<Journal>)=>setDraft(previous=>({...previous,...changes}));
  async function save(present:boolean){
   if(await command({type:'journal.save',note:draft,present}))close();
  }
  const disabled=working||pending;
- return <>{world.id!=='demo'&&<PrivateNotebook key={world.id} worldId={world.id}/>}<div className="journal-layout">
+ return <div className="campaign-journal">
+  {(gm||world.id!=='demo')&&<div className="journal-toolbar">
+   {gm&&<button type="button" className="secondary" disabled={disabled} onClick={()=>{setDraft(blankNote());setEditing(true);}}><Plus size={16}/>Новая запись</button>}
+   {world.id!=='demo'&&<PrivateNotebook key={world.id} worldId={world.id}/>}
+  </div>}
+  <div className="journal-layout">
+  {notes.length>0&&<>
+  <label className="journal-compact-list">Запись
+   <select value={selected?.id??''} disabled={disabled} onChange={event=>{
+    const note=notes.find(item=>item.id===event.target.value);
+    if(note){setDraft(note);setEditing(false);}
+   }}>
+    {!notes.some(note=>note.id===selected?.id)&&<option value="">Новая запись</option>}
+    {notes.map(note=><option key={note.id} value={note.id}>{note.title}</option>)}
+   </select>
+  </label>
   <div className="journal-list">
-   {gm&&<button disabled={disabled} onClick={()=>setDraft(blankNote())}><Plus size={16}/>Новая запись</button>}
-   {notes.map(note=><button disabled={disabled} className={note.id===selected?.id?'active':''} key={note.id} onClick={()=>setDraft(note)}>
+   {notes.map(note=><button type="button" disabled={disabled} aria-current={note.id===selected?.id?'true':undefined} className={note.id===selected?.id?'active':''} key={note.id}
+    onClick={()=>{setDraft(note);setEditing(false);}}>
     <span>{note.title}<small>{noteLabel(note)}</small></span>{note.public?<Eye size={14}/>:<LockKeyhole size={14}/>}
    </button>)}
   </div>
-  {!gm?(selected?<NoteContent note={selected}/>:<p>Здесь появятся материалы ведущего.</p>):
-  <form onSubmit={event=>{event.preventDefault();void save(false);}}>
-   <details className="checkpoint-panel"><summary>Связь с местом и персонажем · только мастер</summary>
-    <label>Локация<select value={draft.related?.sceneId??''} onChange={e=>patch({related:e.target.value?{sceneId:e.target.value}:undefined})}>
-     <option value="">Нет связи</option>{world.state.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
-    </select></label>
-    {draft.related&&<label>Персонаж<select value={draft.related.tokenId??''} onChange={e=>patch({related:{sceneId:draft.related!.sceneId,tokenId:e.target.value||undefined}})}>
-     <option value="">Вся локация</option>{world.state.scenes.find(s=>s.id===draft.related?.sceneId)?.tokens.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
-    </select></label>}
-   </details>
+  </>}
+  {!editing?(selected?<div className="journal-reading">
+   <NoteContent note={selected}/>
+   {gm&&<div className="session-row journal-reading-actions">
+    <button type="button" className="secondary" onClick={()=>{setDraft(selected);setEditing(true);}}><Pencil size={15}/>Редактировать</button>
+    {(selected.public||selected.recipientId)&&<button type="button" className="primary" disabled={pending} onClick={async()=>{
+     if(await command({type:'journal.save',note:selected,present:true}))close();
+    }}><Eye size={15}/>Показать за столом</button>}
+   </div>}
+  </div>:<div className="journal-reading"><BookOpen size={24}/><h3>Журнал пока пуст</h3><p>Здесь появятся задания и записи, которыми поделится мастер.</p></div>):
+  <form className="journal-edit" onSubmit={event=>{event.preventDefault();void save(false);}}>
    <label>Название<input value={draft.title} required maxLength={100} onChange={e=>patch({title:e.target.value})}/></label>
    <div className="form-grid">
     <label>Раздел<select value={draft.category??'note'} onChange={e=>patch({category:e.target.value as Journal['category']})}>
@@ -117,6 +134,13 @@ export function JournalEditor({world,initialId,activeFloor,command,pending,uploa
     </select></label>
    </div>
    <label>История<textarea value={draft.body} maxLength={16000} onChange={e=>patch({body:e.target.value})} rows={8} placeholder="Место, персонаж, зацепка…"/></label>
+   <details><summary>Связь с местом и персонажем · только мастер</summary>
+    <label>Локация<select value={draft.related?.sceneId??''} onChange={e=>patch({related:e.target.value?{sceneId:e.target.value}:undefined})}>
+     <option value="">Нет связи</option>{world.state.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+    </select></label>
+    {draft.related&&<label>Персонаж<select value={draft.related.tokenId??''} onChange={e=>patch({related:{sceneId:draft.related!.sceneId,tokenId:e.target.value||undefined}})}>
+     <option value="">Вся локация</option>{world.state.scenes.find(s=>s.id===draft.related?.sceneId)?.tokens.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+   </details>
    <details key={draft.id}>
     <summary>Секретная метка на карте{draft.marker?' · '+(markerScene?.name??'Нет сцены'):''}</summary>
     <p className="muted">Только ведущий видит эту метку в 2D и может открыть с неё запись.</p>
@@ -142,6 +166,7 @@ export function JournalEditor({world,initialId,activeFloor,command,pending,uploa
     }}/>
    </label>}
    <div className="modal-actions">
+    {notes.length>0&&<button type="button" className="secondary" disabled={disabled} onClick={()=>setEditing(false)}>Отменить правки</button>}
     {notes.some(n=>n.id===draft.id)&&<button type="button" className="danger-button" disabled={disabled} onClick={async()=>{
      if(await command({type:'journal.delete',id:draft.id}))close();
     }}><Trash2 size={15}/>Удалить</button>}
@@ -149,7 +174,7 @@ export function JournalEditor({world,initialId,activeFloor,command,pending,uploa
     <button className="primary" type="button" disabled={disabled||!draft.title.trim()||!draft.public&&!draft.recipientId} onClick={()=>void save(true)}><Eye size={15}/>Сохранить и показать</button>
    </div>
   </form>}
- </div></>;
+ </div></div>;
 }
 
 type OverviewProps={world:World;scene:Scene;uid:string};
@@ -159,13 +184,11 @@ function choices({world,scene,uid}:OverviewProps){
 }
 export function SessionBar({region,overview,...props}:OverviewProps&{region:()=>void;overview:()=>void}){
  const select=choices(props).length>0;
- const recap=props.world.state.journal.findLast(note=>note.category==='recap');
  return <div className="session-bar">
   <button type="button" className="secondary" title="Карта региона" aria-label="Карта региона" onClick={region}><MapIcon size={17}/><span>Карта региона</span></button>
-  <button type="button" className={select?'primary':'secondary'} title={select?'Выбрать героя':'Сводка партии'} aria-label={select?'Выбрать героя':'Сводка партии'} onClick={overview}>
-   {select?<Users size={17}/>:<BookOpen size={17}/>}<span>{select?'Выбрать героя':'Сводка партии'}</span>
+  <button type="button" className={select?'primary':'secondary'} title={select?'Выбрать героя':'Приключение'} aria-label={select?'Выбрать героя':'Приключение'} onClick={overview}>
+   {select?<Users size={17}/>:<BookOpen size={17}/>}<span>{select?'Выбрать героя':'Приключение'}</span>
   </button>
-  {recap&&<button className="last-session" onClick={overview}>{recap.title}</button>}
  </div>;
 }
 
@@ -175,9 +198,7 @@ export function SessionOverview({command,pending,openNote,openHero,...props}:Ove
  const {world,scene,uid}=props,heroes=choices(props);
  const recap=world.state.journal.findLast(note=>note.category==='recap');
  const owned=scene.tokens.filter(t=>t.ownerId===uid);
- return <div className="adventure-panel">
-  <div className="session-row"><h3>{scene.name}</h3><span>{world.state.combat.active?'Идёт бой · раунд '+world.state.combat.round:scene.subtitle}</span></div>
-  {world.role==='gm'&&<details className="checkpoint-panel">
+ const splitParty=world.role==='gm'&&<details className="checkpoint-panel">
    <summary>Разделить партию</summary>
    <p>Герой переходит вместе с игроком. У каждой группы своя сцена и очередь боя. Чтобы собрать отряд, верните героев в основную локацию.</p>
    {world.state.groups&&<div className="session-row">{world.state.scenes.map(s=><button className="secondary" key={s.id} disabled={pending||scene.id===s.id} onClick={()=>void command({type:'scene.activate',id:s.id})}>
@@ -188,14 +209,19 @@ export function SessionOverview({command,pending,openNote,openHero,...props}:Ove
    }}><label>{t.name}<select name="destination" required defaultValue=""><option value="">Куда отправить</option>
     {world.state.scenes.filter(s=>s.id!==scene.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
    </select></label><button className="secondary" disabled={pending||world.state.combat.active}>Отправить</button></form>)}
-  </details>}
+  </details>;
+ return <div className="adventure-panel session-story">
+  <header className="story-location" style={scene.map?{backgroundImage:'linear-gradient(90deg,#121411f2,#161711b3 52%,#16171140),url("'+scene.map+'")'}:undefined}>
+   <span><MapPin size={15}/>Сейчас на карте</span><h3>{scene.name}</h3>
+   {(world.state.combat.active||scene.subtitle)&&<p>{world.state.combat.active?'Идёт бой · раунд '+world.state.combat.round:scene.subtitle}</p>}
+  </header>
   {heroes.length>0&&<section className="quick-heroes"><h3>Выберите героя для игры</h3>
    {heroes.map(hero=><button className="secondary" disabled={pending} key={hero.id} onClick={async()=>{
     if(await command({type:'hero.claim',sceneId:scene.id,id:hero.id}))openHero(hero.id);
-   }}><Portrait token={hero} size={38}/><span>{hero.name}<small>{hero.hp} ОЗ · КД {hero.armor}</small></span></button>)}
+   }}><Portrait token={hero} size={38}/><span>{hero.name}<small>{hero.hp} хитов · КД {hero.armor}</small></span></button>)}
   </section>}
-  {owned.map(hero=><button className="secondary" key={hero.id} onClick={()=>openHero(hero.id)}>Открыть лист · {hero.name}</button>)}
-  {recap&&<NoteContent note={recap}/>}
+  {world.role==='player'&&owned.map(hero=><button className="secondary" key={hero.id} onClick={()=>openHero(hero.id)}>Открыть лист · {hero.name}</button>)}
+  {recap&&<div className="story-recap"><NoteContent note={recap}/></div>}
   {(['quest','clue','completed'] as const).map(category=>{
    const notes=world.state.journal.filter(note=>note.category===category&&(category!=='clue'||note.public||note.recipientId));
    if(!notes.length)return null;
@@ -207,9 +233,10 @@ export function SessionOverview({command,pending,openNote,openHero,...props}:Ove
    </section>;
   })}
   <div className="session-row">
-   <button className="secondary" onClick={()=>openNote()}>Открыть журнал</button>
+   <button className="secondary" onClick={()=>openNote()}><BookOpen size={16}/>Открыть журнал</button>
    {world.role==='gm'&&world.state.journal.some(n=>n.id==='secret')&&<button className="secondary" onClick={()=>openNote('secret')}>Сценарий «Затонувший храм»</button>}
   </div>
+  {splitParty}
  </div>;
 }
 

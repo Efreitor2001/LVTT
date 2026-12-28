@@ -1,5 +1,6 @@
 import {ArrowDown,ArrowUp,Copy,Eye,EyeOff,Group,Layers3,LockKeyhole,Plus,RotateCw,Trash2,Ungroup,UnlockKeyhole} from 'lucide-react';
 import {MAP_OBJECTS,MATERIALS,type MapDocument,type MapElement} from '../../lib/game/map-document';
+import {isWaterSurface} from '../../lib/game/water';
 import {defaultSceneLighting,sourceLighting} from '../../lib/game/lighting';
 import {mapSize,maxMapSide,minMapSide} from '../../lib/game/map-space';
 import {drawingNames} from '../../lib/game/drawings';
@@ -51,6 +52,21 @@ export default function MapEditorInspector({doc,layer,active,selection,tool,titl
     patchNode({[key]:value,points});
    }}/>)}</div>}
    {['room','corridor','terrain','wall'].includes(active.kind)&&<label>Материал объекта<select value={active.material} onChange={e=>patchNode({material:e.target.value as MapElement['material']})}>{MATERIALS.map(m=><option key={m} value={m}>{materialNames[m]}</option>)}</select></label>}
+   {selection.length===1&&isWaterSurface(active)&&<div className="editor-water">
+    <label>Поведение в воде<select value={active.water?.mode??'decoration'} onChange={e=>{
+     const mode=e.target.value;
+     patchNode({water:mode==='decoration'?undefined:{depth:active.water?.depth??(mode==='swim'?2:.4),mode:mode==='swim'?'swim':'wade',pass:active.water?.pass??'normal'}});
+    }}>
+     <option value="decoration">Декорация</option><option value="wade">Вброд</option><option value="swim">Плавание</option>
+    </select></label>
+    {active.water&&<>
+     <EditorNumber label={'Глубина ('+(doc.unit??'м')+')'} min={0} max={1000} step={.1} value={active.water.depth}
+      onChange={depth=>patchNode({water:{...active.water!,depth}})}/>
+     <label>Проход<select value={active.water.pass} onChange={e=>patchNode({water:{...active.water!,pass:e.target.value as NonNullable<MapElement['water']>['pass']}})}>
+      <option value="normal">Обычный</option><option value="difficult">Труднопроходимая местность</option><option value="blocked">Закрыт для игроков</option>
+     </select></label>
+    </>}
+   </div>}
    {active.kind==='text'&&<label>Подпись<input value={active.label} maxLength={200} onChange={e=>patchNode({label:e.target.value})}/></label>}
    {(active.kind==='text'||active.kind==='stroke')&&<label>Цвет объекта<input type="color" value={active.color} onChange={e=>patchNode({color:e.target.value})}/></label>}
    {(active.kind==='room'||active.kind==='corridor')&&<label className="check-label"><input type="checkbox" checked={active.solid} onChange={e=>patchNode({solid:e.target.checked})}/>Стены выбранного объекта</label>}

@@ -12,7 +12,8 @@ const sets={
  campaign:['floors-region.spec.ts','--grep','private notebooks|two sessions with|hero library|last potion|counterspell and opportunity|fighter spends'],
  maps:['floors-region.spec.ts','--grep-invert','private notebooks|two sessions with|hero library|last potion|counterspell and opportunity|fighter spends'],
  room:['room-features.spec.ts','realtime.spec.ts','reliable-room.spec.ts','personal-tokens.spec.ts'],
- table:['--grep-invert','(floors-region|room-features|realtime|reliable-room|personal-tokens)\\.spec\\.ts'],
+ optimization:['table-optimization.spec.ts','table-performance.spec.ts','board.spec.ts','layout.spec.ts'],
+ table:['--grep-invert','(floors-region|room-features|realtime|reliable-room|personal-tokens|table-optimization|table-performance|board|layout)\\.spec\\.ts'],
  api:null
 };
 const requested=process.argv.slice(2);

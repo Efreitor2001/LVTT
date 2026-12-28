@@ -4,6 +4,7 @@ import {mapSize,type Point} from './map-space';
 import {elementVertices} from './map-document';
 import type {Scene} from './types';
 import {segmentClear} from './vision';
+import {isWaterSurface} from './water';
 
 export type SpatialPoint = Point & {floorId?:string; altitude?:number};
 
@@ -28,7 +29,7 @@ export function floorOpenings(scene:Scene,id:string) {
 export function floorSurfaces(map:Scene) {
  if(!map.surfaceOnly)return null;
  return (map.mapData?.elements??[]).flatMap(element=>
-  (element.kind==='room'||element.kind==='corridor')&&map.mapData?.layers.some(layer=>layer.id===element.layerId&&layer.visible)
+  (element.kind==='room'||element.kind==='corridor'||element.water&&isWaterSurface(element))&&map.mapData?.layers.some(layer=>layer.id===element.layerId&&layer.visible)
    ?[elementVertices(element)]:[]);
 }
 

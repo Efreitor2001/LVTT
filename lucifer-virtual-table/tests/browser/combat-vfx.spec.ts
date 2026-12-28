@@ -29,7 +29,7 @@ test('combat art, auras and token health work across all map modes',async({page}
   const caster=scene.tokens.find(token=>token.id==='mira')!,opponent=scene.tokens.find(token=>token.id==='sentinel')!;
   const ally=scene.tokens.find(token=>token.id==='thor')!,scout=scene.tokens.find(token=>token.id==='aelin')!;
   scene.walls=[];
-  Object.assign(caster,{x:630,y:620,initiative:40,abilities:[...caster.abilities!,'spirit-guardians','cloud-of-daggers'],
+  Object.assign(caster,{name:'Кассиан',x:630,y:620,initiative:40,abilities:[...caster.abilities!,'spirit-guardians','cloud-of-daggers'],
    timedEffects:[{id:'bless-vfx',kind:'bless',name:'Благословение',sourceId:'mira',concentration:false}]});
   Object.assign(ally,{x:845,y:470,hp:25,conditions:['Отравлен']});
   Object.assign(scout,{x:733,y:752,hp:5});
@@ -40,6 +40,14 @@ test('combat art, auras and token health work across all map modes',async({page}
    conditions:['Сбит с ног'],deathSaves:{status:'dead',successes:0,failures:0}});
   await send({type:'import',state});
   await send({type:'combat.start'});
+  await page.addInitScript(()=>{
+   const original=CanvasRenderingContext2D.prototype.fillText;
+   CanvasRenderingContext2D.prototype.fillText=function(text,x,y,maxWidth){
+    if(text==='Кассиан')Object.assign(window,{testPawnBillboard:this.canvas});
+    if(maxWidth===undefined)original.call(this,text,x,y);
+    else original.call(this,text,x,y,maxWidth);
+   };
+  });
   await page.goto('/table?world='+id);
   await expect(page.locator('.app-shell')).toHaveAttribute('data-room-online','true',{timeout:32_000});
   const board=page.locator('.board');
@@ -99,6 +107,21 @@ test('combat art, auras and token health work across all map modes',async({page}
    await expect(board.locator('.map3d')).toHaveAttribute('data-status','ready',{timeout:25_000});
    const world=board.locator('.map3d canvas');
    await expect(world).toHaveAttribute('data-motion','full');
+   const separated=await page.evaluate(()=>{
+    const canvas=(window as Window&{testPawnBillboard?:HTMLCanvasElement}).testPawnBillboard;
+    if(!canvas)return false;
+    const {width,height}=canvas,{data}=canvas.getContext('2d')!.getImageData(0,0,width,height);
+    let nameBottom=-1,healthTop=height;
+    for(let i=0;i<data.length;i+=4){
+     const [r,g,b,a]=data.subarray(i,i+4);
+     if(a<160)continue;
+     const row=Math.floor(i/4/width);
+     if(r>220&&g>210&&b>195)nameBottom=Math.max(nameBottom,row);
+     if(g>155&&g-r>35&&g-b>25)healthTop=Math.min(healthTop,row);
+    }
+    return nameBottom>=0&&healthTop<height&&healthTop>nameBottom+6;
+   });
+   expect(separated).toBe(true);
    const cast=await fireball();
    await expect(world).toHaveAttribute('data-fx-styles',/fireball/);
    await captureAt(cast.state.combat.effects!.at(-1)!.createdAt,830,index+'-fireball.png');

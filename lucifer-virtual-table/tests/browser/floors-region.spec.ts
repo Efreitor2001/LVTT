@@ -1,5 +1,6 @@
 import {expect,test,type Browser,type BrowserContext,type Page} from '@playwright/test';
 import pg from 'pg';
+import {blankMap} from '../../lib/game/map-document';
 
 async function moveToken(page:Page,id:string,x:number,y:number) {
  const map=page.locator('.map-svg');
@@ -442,6 +443,7 @@ test('exploration ritual, split darts and a reconnecting player choosing Shield'
   expect((await read(gm)).state.workshop.minutes).toBe(10);
   await host.getByRole('button',{name:'Начать бой',exact:true}).click();
   await host.getByLabel('Боевое действие',{exact:true}).selectOption('spell:magic-missile');
+  await host.getByText('Дополнительно',{exact:true}).click();
   await host.getByRole('button',{name:'Решение мастера для действия'}).click();
   const ruling=host.getByRole('dialog',{name:'Решение мастера'});
   await expect(ruling.getByLabel('Действие',{exact:true})).toHaveValue(/Волшебная стрела/);
@@ -543,7 +545,8 @@ test('personal chat, blind rolls, later disclosure and GM decisions isolate the 
   for(const player of [a,b])expect(JSON.stringify(await snapshot(player))).not.toContain('Тайник у западной стены');
   await host.getByRole('button',{name:'Запросить бросок',exact:true}).click();
   const check=host.getByRole('dialog',{name:'Запрос броска'});
-  await check.getByLabel('Характеристика',{exact:true}).fill('Скрытность');
+  await check.getByLabel('Навык или характеристика',{exact:true}).fill('Скрытность');
+  await check.getByText('Особые условия и бонусы',{exact:true}).click();
   await check.getByLabel('Пассивная проверка без броска').check();
   await check.getByRole('checkbox',{name:/Эйлин/}).check();
   await check.getByLabel('Бонус Эйлин').fill('4');
@@ -578,6 +581,7 @@ test('the GM switches daylight in fullscreen for 2D and isometric players, inclu
  await campaign(browser,2,async(gm,[one,two],path,send)=>{
   const table='/table?world='+path.split('/').at(-1);
   await send({type:'region.example'});
+  await send({type:'scene.update',patch:{mapData:{...blankMap(),useSceneImage:true}}});
   const [host,flat,iso]=await Promise.all([gm,one,two].map(context=>context.newPage()));
   await Promise.all([host,flat,iso].map(async page=>{
    await page.goto(table);
@@ -649,6 +653,15 @@ test('the GM switches daylight in fullscreen for 2D and isometric players, inclu
   await expect(iso.locator('.map3d canvas')).toHaveAttribute('data-map-texture','ready',{timeout:20000});
   const state=(await (await gm.request.get(path)).json()).state;
   expect(state.timeOfDay).toBe('day');
+  await iso.close();
+  await host.bringToFront();
+  await mode(host,'Изометрия').click();
+  const gmCanvas=host.locator('.map3d canvas');
+  await expect(gmCanvas).toHaveAttribute('data-map-texture','ready',{timeout:20000});
+  await gmCanvas.evaluate(el=>el.setAttribute('data-camera-test','gm-authored-map'));
+  await full.getByRole('button',{name:'Ночь',exact:true}).click();
+  await expect(host.locator('.board')).toHaveAttribute('data-time','night');
+  await expect(gmCanvas).toHaveAttribute('data-camera-test','gm-authored-map');
  });
 });
 
@@ -788,6 +801,7 @@ test('two owners cross entrances and exits and chat inside fullscreen',async({br
   await expect(b.getByRole('button',{name:'Дозорный холм',exact:true})).toHaveAttribute('aria-pressed','true');
  });
 });
+
 
 test('the GM switches daylight without replacing the canvas when JSON keys are reordered',async({browser})=>{
  test.setTimeout(90000);

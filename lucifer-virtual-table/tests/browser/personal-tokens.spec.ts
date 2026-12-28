@@ -44,9 +44,9 @@ test('private account token files can be reused in campaigns by a GM and by the 
   await Promise.all([register(owner,'Владелец токена'),register(gm,'Ведущий кампании')]);
   const page=await owner.newPage();
   await page.setViewportSize({width:390,height:844});
-  await page.goto('/account');
-  await page.getByRole('button',{name:'Мои токены',exact:true}).click();
+  await page.goto('/account?view=tokens');
   await expect(page.getByRole('heading',{name:'Мои токены',exact:true})).toBeVisible();
+  await expect(page.getByText('В библиотеке пока пусто.',{exact:true})).toBeVisible({timeout:20000});
   await page.getByRole('button',{name:'Новый токен',exact:true}).click();
   await page.getByLabel('Название токена').fill('Личный следопыт');
   await page.getByLabel('Загрузить портрет').setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:portrait});
@@ -108,6 +108,34 @@ test('private account token files can be reused in campaigns by a GM and by the 
   expect((await owner.request.post(endpoint,{data:{version:state.version,command:{...command,targetId:'aelin'}}})).status()).toBe(200);
   state=await snapshot(gm,second);
   expect(state.state.scenes[0].tokens.find(token=>token.id==='aelin')!.modelAsset).toBe(applied.modelAsset);
+
+  await page.locator('.character-card').filter({hasText:'Торин'}).click();
+  const otherSheet=page.getByRole('dialog',{name:'Торин',exact:true});
+  await expect(otherSheet).toBeVisible();
+  await expect(otherSheet.getByRole('button',{name:'Изменить токен',exact:true})).toHaveCount(0);
+  await otherSheet.getByRole('button',{name:'Закрыть окно'}).click();
+
+  await page.getByRole('button',{name:'Открыть лист · Эйлин',exact:true}).click();
+  const sheet=page.getByRole('dialog',{name:'Эйлин',exact:true});
+  await sheet.getByRole('button',{name:'Изменить токен',exact:true}).click();
+  const appearance=page.getByRole('dialog',{name:'Изменить токен',exact:true});
+  await expect(appearance.getByLabel('Личный токен')).toHaveValue(personal.id);
+  await appearance.getByRole('button',{name:'Применить внешний вид',exact:true}).click();
+  await expect(sheet).toBeVisible();
+
+  await sheet.getByRole('button',{name:'Изменить токен',exact:true}).click();
+  await appearance.getByText('Загрузить новый токен',{exact:true}).click();
+  await appearance.getByLabel('Изображение токена').setInputFiles({name:'Новый облик.png',mimeType:'image/png',buffer:portrait});
+  await appearance.getByRole('button',{name:'Сохранить в мои токены и применить',exact:true}).click();
+  await expect(sheet).toBeVisible();
+  const updated=(await snapshot(gm,second)).state.scenes[0].tokens.find(token=>token.id==='aelin')!;
+  expect(updated).toMatchObject({name:'Эйлин',hp:11,ownerId,modelAsset:null,modelId:'token'});
+  expect(updated.portraitAsset).toBeTruthy();
+  expect((await gm.request.get(updated.portraitAsset!)).status()).toBe(200);
+  const {tokens}=await (await owner.request.get(libraryPath)).json() as {tokens:PersonalToken[]};
+  const newToken=tokens.find(token=>token.name==='Новый облик')!;
+  expect(newToken.portraitAsset).not.toBe(updated.portraitAsset);
+  expect((await owner.request.delete(libraryPath+'/'+newToken.id)).status()).toBe(200);
 
   await page.goto('/account?view=tokens');
   await page.getByRole('button',{name:'Удалить Личный следопыт',exact:true}).click();

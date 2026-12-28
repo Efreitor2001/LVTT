@@ -2,6 +2,10 @@ export class HttpFailure extends Error {
   constructor(message: string, readonly status: number) {super(message);}
 }
 
+export class TransferInterrupted extends Error {
+  constructor() {super('Связь с сервером прервалась. Попробуйте ещё раз.');}
+}
+
 export async function responseJson<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => null) as (T & {error?: string}) | null;
   if (!response.ok) throw new HttpFailure(data?.error ?? 'Сервер вернул ошибку HTTP ' + response.status, response.status);
@@ -22,5 +26,5 @@ export async function retryTransfer<T>(transfer: () => Promise<T>, signal?:Abort
       if (!interrupted) throw error;
     }
   }
-  throw new Error('Связь с сервером прервалась. Попробуйте ещё раз.');
+  throw new TransferInterrupted();
 }

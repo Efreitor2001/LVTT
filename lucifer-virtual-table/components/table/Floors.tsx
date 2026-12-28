@@ -13,9 +13,9 @@ function floorOptions(scene: Scene) {
  ].sort((a,b) => b.elevation-a.elevation);
 }
 
-export function FloorControls({scene,id,choose,gm,edit,token,userId,travel,follow,toggleFollow,setAltitude,fall}: {
+export function FloorControls({scene,id,choose,gm,edit,token,userId,travel,follow,toggleFollow,setAltitude,fall,readOnly=false}: {
  scene: Scene; id: string; choose: (id:string)=>void; gm: boolean; edit: ()=>void; token?: Token;
- userId: string; travel:(link:FloorLink,end:FloorPosition)=>void;setAltitude:(value:number)=>void;fall:()=>void; follow:boolean; toggleFollow:()=>void;
+ userId: string; travel:(link:FloorLink,end:FloorPosition)=>void;setAltitude:(value:number)=>void;fall:()=>void; follow:boolean; toggleFollow:()=>void;readOnly?:boolean;
 }) {
  if (!gm && !scene.floors?.length) return null;
  const landing=token&&(gm||token.ownerId===userId)&&!!scene.floors?.length?floorBelow(scene,token):null;
@@ -30,7 +30,7 @@ export function FloorControls({scene,id,choose,gm,edit,token,userId,travel,follo
    {floorOptions(scene).map(floor=><option key={floor.id} value={floor.id}>{floor.name}{floor.elevation ? ' ('+floor.elevation+' '+scene.unit+')' : ''}</option>)}
   </select></label>
   {gm&&<button type="button" className="icon-button" onClick={edit} title="Настроить этажи" aria-label="Настроить этажи"><Settings2 size={16}/></button>}
-  {!!scene.floors?.length&&<button type="button" className="secondary" aria-pressed={follow} onClick={toggleFollow}>За фишкой</button>}
+  {!readOnly&&!!scene.floors?.length&&<button type="button" className="secondary" aria-pressed={follow} onClick={toggleFollow}>За фишкой</button>}
   {token&&floorOf(token)===id&&(gm||token.ownerId===userId&&token.canFly)&&!!scene.floors?.length&&<details className="flight-control">
    <summary>Высота {token.altitude??0} {scene.unit}</summary>
    <form key={token.id+':'+(token.altitude??0)} onSubmit={event=>{event.preventDefault();setAltitude(Number(new FormData(event.currentTarget).get('altitude')));}}>

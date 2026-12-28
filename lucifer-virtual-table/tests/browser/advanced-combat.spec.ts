@@ -32,6 +32,7 @@ test('a 5e fight resolves the legendary and lair phases, Moonbeam and a readied 
  await expect(settings).toBeHidden();
  await page.getByRole('tab',{name:'Бой',exact:true}).click();
  await page.getByRole('button',{name:'Начать бой',exact:true}).click();
+ await page.getByText('Дополнительно',{exact:true}).click();
  await page.getByText('Тактика и укрытия',{exact:true}).click();
  await page.getByRole('combobox',{name:'Манёвр',exact:true}).selectOption('ready');
  await page.getByLabel('Условие и действие').fill('Когда дракон раскроет пасть');

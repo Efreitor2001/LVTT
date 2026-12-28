@@ -110,7 +110,7 @@ export function startTravel(s:WorldState,t:Token,points:BattlePoint[],cost:numbe
     const p={x:from.x+(end.x-from.x)*i/steps,y:from.y+(end.y-from.y)*i/steps};
     const near=within(p);
     if(inside&&!near&&observes(s,a,{...t,...prev})&&segmentClear(map,a,prev,'movement')){
-     stops.push({actor:a.id,at:prev,cost:movementCost(map,t,prev,via,true,s.combatRules?.zoneTriggers===false?undefined:scene),segment});
+     stops.push({actor:a.id,at:prev,cost:movementCost(map,t,prev,via,true,s.combatRules?.zoneTriggers===false?undefined:scene,s.combat),segment});
      found=true;break;
     }
     inside=near;prev=p;
@@ -137,7 +137,7 @@ function continueTravel(s:WorldState,target:Token,travel:Travel,resolveTravel:Re
  Object.assign(target,stop?.at??travel.to);
  const stopped=resolveTravel(s,target,[start,...via.map(point=>({...start,...point})),target]);
  const scene=location(s);
- const cost=stopped?alreadyMoved+movementCost(floorMap(scene,floorOf(target)),start,target,stopped,true,s.combatRules?.zoneTriggers===false?undefined:scene):stop?.cost??travel.cost;
+ const cost=stopped?alreadyMoved+movementCost(floorMap(scene,floorOf(target)),start,target,stopped,true,s.combatRules?.zoneTriggers===false?undefined:scene,s.combat):stop?.cost??travel.cost;
  (s.combat.movement??={})[target.id]=cost;
  if(stop&&!cannotMove(target)){
   travel.segment=stop.segment;

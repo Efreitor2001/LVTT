@@ -2,14 +2,14 @@
 import Link from 'next/link';
 import Brand from '../Brand';
 import {useRouter} from 'next/navigation';
-import { useCallback,useEffect,useRef,useState ,useLayoutEffect} from 'react';
+import { useCallback,useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react';
 import {
- ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Dices, Download,
- Eye, EyeOff, Flame, FolderOpen, Grid2X2, Heart, Keyboard, Library, LockKeyhole, LogIn,
+ ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Copy, Crosshair, Dices, Download,
+ Eye, EyeOff, Flame, FolderOpen, Grid2X2, Heart, CircleHelp, Library, LockKeyhole, LogIn,
  Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pause, PencilRuler, PictureInPicture2, Play, Plus,
- Search, Send, Settings2, Shield, Swords, Upload, UserPlus, Users, WifiOff, X,
+ Search, Send, Settings2, Shield, Swords, Upload, UserPlus, Users, WifiOff, X, Undo2,
 } from 'lucide-react';
-import type { World,GameEvent,RollResult,Command,Token,CustomDie } from '../../lib/game/types';
+import type { World,GameEvent,RollResult,Command,Token,CustomDie,Scene } from '../../lib/game/types';
 import { createSeed } from '../../lib/game/seed';
 import { applyCommand,playerView } from '../../lib/game/commands';
 import { rollDice } from '../../lib/game/dice';
@@ -24,6 +24,9 @@ import {groupRegionExits,regionCharacters} from '../../lib/game/region';
 import {FloorControls,FloorEditor} from './Floors';
 import {floorMap,floorOf,groundFloor,hasFloor} from '../../lib/game/floors';
 import Board,{Portrait} from './Board';
+import {CampaignSearch} from './CampaignSearch';
+import {TableHelp} from './TableHelp';
+import {availableHero} from '../../lib/game/session';
 import FloatingChat from './FloatingChat';
 import {CheckCard,CheckRequestForm} from './CheckRequests';
 import {verdictLabels} from '../../lib/game/rulings';
@@ -35,13 +38,16 @@ import DiceStage from './DiceStage';
 import {NaturalRollBadges,RollFaces} from './RollDetails';
 import Catalog from './Catalog';
 import MapEditor from './MapEditor';
-import BattlePanel,{BattleLog,type Aim,type AreaAim} from './BattlePanel';
+import BattlePanel,{BattleLog,type Aim,type AimMode,type AreaAim} from './BattlePanel';
 import PersonalTokenPicker from './PersonalTokenPicker';
-import {activeCombatToken} from '../../lib/game/movement';
+import {activeCombatToken,nextCombatToken} from '../../lib/game/movement';
+import {sceneFor} from '../../lib/game/parties';
 import {legendaryActors,legendaryPoints,resistanceUses} from '../../lib/game/battle';
 import {useRoomSync} from '../../hooks/use-room-sync';
+import {useIsMobile} from '../../hooks/use-mobile';
+import {useActionConfirmation} from '../../hooks/use-action-confirmation';
 import {invitationPath, loginPath, worldPath} from '../../lib/table-routes';
-import {vitalityLabel} from '../../lib/game/vitality';
+import {deathSaves,vitalityLabel} from '../../lib/game/vitality';
 import {assetUploads,builtInSounds,isBuiltInSound,type AssetKind,type CampaignSound} from '../../lib/game/assets';
 import {uploadCampaignAsset} from '../../lib/client/assets';
 import {responseJson,retryTransfer} from '../../lib/client/http';
@@ -65,6 +71,24 @@ const ACTIVITY_TABS = [
  {id: 'characters', icon: Users, label: 'Герои'},
  {id: 'journal', icon: BookOpen, label: 'Журнал'},
 ] as const;
+type MobilePanel='hero'|'roll'|'events'|'combat'|'journal';
+const COMBAT_VIEWS=[
+ {id:'action',label:'Действие'},{id:'initiative',label:'Очередь'},{id:'log',label:'Журнал боя'},
+] as const;
+const MOBILE_ACTIONS=[
+ {id:'hero',label:'Герой',icon:Users},
+ {id:'roll',label:'Бросок',icon:Dices},
+ {id:'combat',label:'Бой',icon:Swords},
+ {id:'events',label:'События',icon:MessageSquare},
+ {id:'journal',label:'Журнал',icon:BookOpen},
+] as const;
+const mobileLayout='(max-width: 800px)';
+function usePlayerPerspective(state:World['state'],viewer:string|null){
+ return useMemo(()=>viewer?playerView(state,viewer):undefined,[state,viewer]);
+}
+function useFloorScene(scene:Scene,id:string){
+ return useMemo(()=>floorMap(scene,id),[scene,id]);
+}
 type ChatHistory={world:string;rows:GameEvent[];before?:string;expanded?:boolean};
 function mergeHistory(current:ChatHistory,id:string,page:GameEvent[],mode:'refresh'|'older'|'sent'):ChatHistory{
  const same=current.world===id;
@@ -86,17 +110,41 @@ async function request(url:string,options?:RequestInit){const response=await fet
 const post=(url:string,data:unknown)=>request(url,{method:'POST',body:JSON.stringify(data)});
 export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;initialWorldId:string|null;demoOnly:boolean;setup:boolean}){
  const router=useRouter();
+ const isMobile=useIsMobile(800);
  const [floorSelection,setFloorSelection]=useState<{key:string;id:string}|null>(null),[followFloor,setFollowFloor]=useState(false);
  const [clock,setClock]=useState(0);useEffect(()=>{const first=requestAnimationFrame(()=>setClock(Date.now())),timer=setInterval(()=>setClock(Date.now()),15000);return()=>{cancelAnimationFrame(first);clearInterval(timer);};},[]);
- const [targets,setTargets]=useState<Record<string,NonNullable<Aim>>>({}),[aimingFor,setAimingFor]=useState<string|null>(null);
+ const [targets,setTargets]=useState<Record<string,NonNullable<Aim>>>({});
+ const [aimingFor,setAimingFor]=useState<{key:string;mode:AimMode}|null>(null);
  const [areaAim,setAreaAim]=useState<AreaAim|null>(null);
  const [ready,setReady]=useState(false),[loadError,setLoadError]=useState('');
  const [tab, setTab] = useState<(typeof ACTIVITY_TABS)[number]['id']>('chat');
+ const [combatView,setCombatView]=useState<(typeof COMBAT_VIEWS)[number]['id']>('action');
+ const combatScroll=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{if(combatScroll.current)combatScroll.current.scrollTop=0;},[combatView]);
  const [sidebar, setSidebar] = useState(true), [compactSidebar, setCompactSidebar] = useState(false);
  const [activityOpen, setActivityOpen] = useState(true);
+ const [mobilePanel,setMobilePanel]=useState<MobilePanel|null>(null);
+ const [mapFocus,setMapFocus]=useState<{worldId:string;sceneId:string;floorId:string;tokenId:string}|null>(null);
+ const mobileTrigger=useRef<HTMLElement|null>(null);
+ function closeMobile(restoreFocus=true){
+  setMobilePanel(null);
+  if(restoreFocus)mobileTrigger.current?.focus({preventScroll:true});
+ }
+ function openMobile(panel:MobilePanel,trigger?:HTMLElement){
+  if(trigger)mobileTrigger.current=trigger;
+  setCompactSidebar(false);
+  if(panel==='combat')setCombatView('action');
+  if(panel!=='roll'){setActivityOpen(true);setTab(panel==='hero'?'characters':panel==='events'?'chat':panel);}
+  setMobilePanel(panel);
+ }
+ useLayoutEffect(()=>{
+  if(!mobilePanel||!matchMedia(mobileLayout).matches)return;
+  document.querySelector<HTMLElement>(mobilePanel==='roll'?'#table-dice .sheet-close':'#table-activity .sheet-close')?.focus({preventScroll:true});
+ },[mobilePanel]);
  const [chatFloating,setChatFloating]=useState(false),chatScroll=useRef(0),detachChatButton=useRef<HTMLButtonElement>(null),pendingCheckFocus=useRef<string|null>(null);
  const [macroTarget,setMacroTarget]=useState<{worldId:string;sceneId:string;tokenId:string}|null>(null);
- const [world,setWorld]=useState<World>(demo),[worlds,setWorlds]=useState<{id:string;title:string;role:string}[]>([]),[modal,setModal]=useState<string|null>(null),[selected,setSelected]=useState<string|null>(null),[formula,setFormula]=useState('1d20+4'),[toast,setToast]=useState(''),[connected,setConnected]=useState(true),[pending,setPending]=useState(false),[rolling,setRolling]=useState(false),[animation,setAnimation]=useState<DiceAnimation|null>(null),[reduced,setReduced]=useState(false),[color,setColor]=useState('#ad6142'),[playerPreview,setPlayerPreview]=useState(false),[campaignName,setCampaignName]=useState(''),[invite,setInvite]=useState(''),[query,setQuery]=useState('');
+ const [world,setWorld]=useState<World>(demo),[worlds,setWorlds]=useState<{id:string;title:string;role:string}[]>([]),[modal,setModal]=useState<string|null>(null),[selected,setSelected]=useState<string|null>(null),[formula,setFormula]=useState('1d20+4'),[toast,setToast]=useState(''),[connected,setConnected]=useState(true),[pending,setPending]=useState(false),[rolling,setRolling]=useState(false),[animation,setAnimation]=useState<DiceAnimation|null>(null),[reduced,setReduced]=useState(false),[color,setColor]=useState('#ad6142'),[preview,setPreview]=useState<{worldId:string;choice:string}|null>(null),[campaignName,setCampaignName]=useState(''),[invite,setInvite]=useState(''),[query,setQuery]=useState('');
+ const confirmation=useActionConfirmation(world.id);
  const [remotePing,setRemotePing]=useState<{x:number;y:number;id:string;sceneId?:string;floorId?:string}|null>(null);const incoming=useRef<{world:string;ids:Set<string>}>({world:'',ids:new Set()});
  const worldRef=useRef(world),busy=useRef(false),toastTimer=useRef<ReturnType<typeof setTimeout>|null>(null),log=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null);useLayoutEffect(()=>{worldRef.current=world;},[world]);
  const notify=useCallback((text:string)=>{setToast(text);if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(''),5000);},[]);
@@ -112,6 +160,13 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  },[stopDiceAudio]);
  const showBattleRoll=useCallback((roll:RollResult)=>setAnimation({roll,custom:[]}),[]);
  const gm=world.role==='gm',isDemo=world.id==='demo',state=world.state,scene=state.scenes.find(s=>s.id===state.activeScene)!,token=scene.tokens.find(t=>t.id===selected),uid=user?.id??'demo';
+ const characterModal=modal==='character'||modal==='edit-character';
+ const ownHero=gm?undefined:scene.tokens.find(t=>t.ownerId===uid&&!t.reserve&&!t.hidden);
+ const claimable=!gm&&!ownHero?scene.tokens.filter(availableHero):[];
+ const canClaim=!state.paused&&!state.combat.active;
+ const previewChoice=gm&&preview?.worldId===world.id?preview.choice:null;
+ const previewId=previewChoice?.replace(/^group:/,'')??null;
+ const playerPreview=previewId!==null;
  const sceneList=useRef<HTMLUListElement>(null);
  useLayoutEffect(()=>{
   const list=sceneList.current;
@@ -173,11 +228,12 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  const chosenFloor=floorSelection?.key===floorKey?floorSelection.id:floorOf(enteringToken??{});
  const floorId=followFloor&&token?floorOf(token):hasFloor(scene,chosenFloor)?chosenFloor:groundFloor;
  const chooseFloor=(id:string)=>{setFollowFloor(false);setFloorSelection({key:floorKey,id});};
- const boardMap=floorMap(scene,floorId);
+ const boardMap=useFloorScene(scene,floorId);
  async function floorCommand(c:Command) {
   return command({...c,sceneId:c.sceneId??scene.id,floorId:c.floorId??floorId});
  }
  const macroToken=token&&(gm||token.ownerId===uid)?token:undefined;
+ const appearanceToken=!isDemo&&token&&(gm||token.ownerId===uid&&!token.hidden)?token:undefined;
  const macros=macroToken?macrosForToken(state,macroToken):[];
  const macroEditorToken=modal==='macros'&&macroTarget?.worldId===world.id&&macroTarget.sceneId===scene.id
   ? scene.tokens.find(t=>t.id===macroTarget.tokenId&&(gm||t.ownerId===uid))
@@ -189,8 +245,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  const targetKey=battleActorId?JSON.stringify([world.id,scene.id,battleActorId]):null;
  const savedTarget=targetKey?targets[targetKey]:null,targetToken=savedTarget?.id?scene.tokens.find(t=>t.id===savedTarget.id):null;
  const aim:Aim=savedTarget?.id?(targetToken?{id:targetToken.id,x:targetToken.x,y:targetToken.y,floorId:floorOf(targetToken)}:null):(savedTarget??null);
- const aiming=!!targetKey&&targetKey===aimingFor;
- const setAiming=(value:boolean)=>setAimingFor(previous=>value?targetKey:previous===targetKey?null:previous);
+ const aiming=!!targetKey&&targetKey===aimingFor?.key;
+ const setAiming=(value:boolean,mode:AimMode='token')=>{
+  setAimingFor(previous=>value&&targetKey?{key:targetKey,mode}:previous?.key===targetKey?null:previous);
+  if(value&&matchMedia(mobileLayout).matches)closeMobile(false);
+ };
  function setAim(aim:Aim){
   if(!targetKey)return;
   setTargets(previous=>{const next={...previous};if(aim)next[targetKey]=aim;else delete next[targetKey];return next;});
@@ -261,12 +320,17 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
   if(c.type==='move'&&gm&&voluntary)c={...c,voluntary:true};
   if(c.type==='combat.start')c={...c,surprised:surprise};
   if(['combat.act','combat.tactic','combat.feature','combat.death-save','combat.next','combat.end-turn','combat.lair','combat.prepare-spell','combat.release-spell','token.fall','token.damage'].includes(c.type))c={...c,audience:visibility};
-  if(busy.current){notify('Дождитесь сохранения текущего действия');return false;}
-  busy.current=true;setPending(true);
   const w=worldRef.current,isMove=c.type==='move'&&typeof c.gestureId==='string';
-  let refresh=false;
+  if(busy.current||confirmation.blocked()){notify('Дождитесь подтверждения текущего действия');return false;}
+  const label=['combat.next','combat.end-turn'].includes(c.type)?'Конец хода':
+   /^(combat\.|check\.roll|hero\.|token\.(recover|damage)|economy$|item\.|magic\.|ruling\.)/.test(c.type)?'Действие':null;
+  const actionId=w.id!=='demo'&&label?crypto.randomUUID():undefined;
+  async function send(){
+  const origin=w;
+  if(worldRef.current.id!==origin.id)return false;
+  busy.current=true;setPending(true);
   try{
-   let next:Pick<World,'state'|'version'>;
+   let next:Pick<World,'state'|'version'>&{acceptedVersion?:number};
    if(w.id==='demo'){
     let resolved=c;
     if(c.type==='hero.prepare')resolved={...c,catalog:await (await fetch('/api/catalog?kind=creation')).json()};
@@ -275,9 +339,9 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      resolved={...c,type:'token.add',token:response.token};
     }
     next={state:applyCommand(w.state,resolved,{userId:uid,name:user?.name??'Ведущий',role:w.role}),version:w.version+1};
-   }else if(isMove){
-    const body=JSON.stringify({version:w.version,command:c});
-    next=await retryTransfer(async()=>responseJson<Pick<World,'state'|'version'>>(await fetch('/api/worlds/'+w.id+'/command',{
+   }else if(isMove||actionId){
+    const body=JSON.stringify({version:w.version,command:c,actionId});
+    next=await retryTransfer(async()=>responseJson<typeof next>(await fetch('/api/worlds/'+w.id+'/command',{
      method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(6000),
     })));
    }else next=await post('/api/worlds/'+w.id+'/command',{version:w.version,command:c});
@@ -285,7 +349,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
    if(c.type==='combat.start'||c.type==='combat.stop'){setSurprise([]);setVoluntary(false);}
    if(next.version>=worldRef.current.version){
     const updated={...worldRef.current,...next};worldRef.current=updated;setWorld(updated);
-     if(c.type==='combat.act'||c.type==='combat.release-spell'||c.type==='combat.death-save'){
+     if((!next.acceptedVersion||next.acceptedVersion===next.version)&&(c.type==='combat.act'||c.type==='combat.release-spell'||c.type==='combat.death-save')){
      const effect=next.state.combat.effects?.at(-1);
      if(effect&&effect.actorId===c.actorId&&effect.id!==w.state.combat.effects?.at(-1)?.id){
       const rolls=effect.results.flatMap(result=>result.rolls),criticalSounds=rolls.flatMap(naturalRolls);
@@ -299,47 +363,62 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     }
    }
    return true;
-  }catch(error){
-   refresh=w.id!=='demo';
-   notify(error instanceof Error?error.message:'Не удалось сохранить');
-   return false;
   }finally{
    busy.current=false;setPending(false);
-   if(refresh)void fetchWorld(w.id).catch(()=>{});
   }
+  }
+  function failed(error:unknown){
+   notify(error instanceof Error?error.message:'Не удалось сохранить');
+   if(w.id!=='demo')void fetchWorld(w.id).catch(()=>{});
+  }
+  if(actionId&&label)return !!await confirmation.submit(label,send,failed);
+  try{return await send();}catch(error){failed(error);return false;}
  }
  async function editTokenMacro(c:Command){
   if(!macroTarget||worldRef.current.id!==macroTarget.worldId)return false;
   return command({...c,sceneId:macroTarget.sceneId,tokenId:macroTarget.tokenId});
  }
- async function addEvent(kind:'roll'|'chat'|'ping'|'reveal',data:Record<string,unknown>,target='all'){
+ async function addEvent(kind:'roll'|'chat'|'ping'|'reveal',data:Record<string,unknown>,target='all',id=crypto.randomUUID()){
   try{
-   const id=crypto.randomUUID(),access=audienceData(target);
+   const access=audienceData(target);
    const actor=kind==='chat'||kind==='roll'?chatActorForSender(state,uid,gm,token?.id,scene.id):undefined;
    const identity=actor?{actorTokenId:actor.token.id,sceneId:actor.sceneId}:{};
    let event:GameEvent;
    if(isDemo){
     const source=events.find(e=>e.id===data.sourceId);
     const payload=kind==='reveal'?{roll:source?.data.roll,revealed:true}:kind==='roll'?{label:typeof data.label==='string'?data.label:undefined,roll:rollDice(String(data.formula),state.system.dice,state.system.cancellations)}:kind==='chat'?{text:String(data.text)}:data;
+    // eslint-disable-next-line react-hooks/purity -- addEvent runs from user event handlers.
     event={id,userId:uid,name:user?.name??'Ведущий',kind:kind==='reveal'?'roll':kind,visibility:access.visibility,data:{...payload,...identity},createdAt:Date.now()};
    }else{
-    const result=await post('/api/worlds/'+world.id+'/events',{id,kind,...data,...identity,...access});
+    const body={id,kind,...data,...identity,...access};
+    const url='/api/worlds/'+world.id+'/events';
+    const result=kind==='roll'?await retryTransfer(async()=>responseJson<{event:GameEvent}>(await fetch(url,{
+     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(6000),
+    }))):await post(url,body);
     event=result.event;if(!event||worldRef.current.id!==world.id)return;
    }
    incoming.current.ids.add(id);
    if(kind!=='ping')setHistoryPage(old=>mergeHistory(old,world.id,[event],'sent'));
    return event;
-  }catch(e){notify(e instanceof Error?e.message:'Событие не отправлено');}
+  }catch(e){if(kind==='roll')throw e;notify(e instanceof Error?e.message:'Событие не отправлено');}
  }
  async function roll(f=formula,label?:string,target=visibility){
-  if(rolling)return;
-  setRolling(true);
-  const event=await addEvent('roll',{formula:f,label},target);
-  if(event?.data.roll)setAnimation({roll:event.data.roll,custom:structuredClone(state.system.dice)});
-  if(event?.data.blind)notify('Бросок принят. Итог видит мастер.');
-  if(event)setModal(m=>m==='dice'||label?null:m);
-  setRolling(false);
-  return !!event;
+  if(rolling||confirmation.blocked()){notify('Дождитесь подтверждения текущего действия');return false;}
+  const id=crypto.randomUUID();
+  async function send(){
+   if(worldRef.current.id!==world.id)return false;
+   setRolling(true);
+   try{
+    const event=await addEvent('roll',{formula:f,label},target,id);
+    if(event?.data.roll)setAnimation({roll:event.data.roll,custom:structuredClone(state.system.dice)});
+    if(event?.data.blind)notify('Бросок принят. Итог видит мастер.');
+    if(event){setModal(m=>m==='dice'||label?null:m);setMobilePanel(p=>p==='roll'?null:p);}
+    return !!event;
+   }finally{setRolling(false);}
+  }
+  const failed=(error:unknown)=>notify(error instanceof Error?error.message:'Бросок не отправлен');
+  if(!isDemo)return !!await confirmation.submit('Бросок',send,failed);
+  try{return await send();}catch(error){failed(error);return false;}
  }
  async function moreHistory(){
   const first=historyPage.before;
@@ -380,9 +459,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  async function generateInvite(){if(isDemo){setModal('campaigns');notify('Сохраните кампанию перед приглашением игроков');return;}try{const data=await post(`/api/worlds/${world.id}/invite`,{});setInvite(location.origin+invitationPath(data.token));setModal('invite');}catch(e){notify((e as Error).message);}}
  async function copy(value:string){try{await navigator.clipboard.writeText(value);notify('Скопировано');}catch{notify('Выделите и скопируйте ссылку вручную');}}
  function exportWorld(){const blob=new Blob([JSON.stringify({format:'lucifer-vtt',version:1,title:world.title,state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='lucifer-campaign.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Кампания экспортирована. Загруженные файлы хранятся отдельно.');}
- function addToken(){const t=createToken();void floorCommand({type:'token.add',token:t}).then(ok=>{if(ok){setSelected(t.id);setModal('character');}});}
+ function addToken(){const t=createToken();void floorCommand({type:'token.add',token:t}).then(ok=>{if(ok){setSelected(t.id);setModal('edit-character');}});}
+ function requestCheck(actor?:string){setCheckActor(actor);setToast('');setModal('check-request');}
  function dockChat(){
   setActivityOpen(true);setTab('chat');setChatFloating(false);
+  if(isMobile)openMobile('events');
   requestAnimationFrame(()=>{
    const fullscreenChat=document.querySelector<HTMLButtonElement>('.board-expanded [data-open-fullscreen-chat]');
    (fullscreenChat??detachChatButton.current)?.focus({preventScroll:true});
@@ -390,20 +471,22 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  }
  function showWaitingCheck(){
   if(waitingCheck)pendingCheckFocus.current=waitingCheck.id;
+  if(isMobile&&waitingCheck&&!chatFloating&&!document.fullscreenElement){
+   openMobile('events');if(log.current)requestAnimationFrame(()=>{if(log.current)positionChat(log.current);});
+   return;
+  }
   if(chatFloating&&log.current)positionChat(log.current);
   else setChatFloating(true);
  }
- function renderChat(){
-  const timeline=[
+ const timeline=viewingChat?[
    ...events.map(event=>({createdAt:event.createdAt,event})),
    ...rulings.map(record=>({createdAt:record.createdAt,record})),
    ...checks.map(check=>({createdAt:check.createdAt,check})),
-  ].sort((a,b)=>a.createdAt-b.createdAt);
-  return (
+  ].sort((a,b)=>a.createdAt-b.createdAt):[];
+ const chatContent=viewingChat&&(
    <>
     <div className="check-toolbar">
-     {gm?<button className="secondary" type="button" onClick={()=>{setCheckActor(undefined);setToast('');setModal('check-request');}}>Запросить бросок</button>
-      :waitingCheck&&<button className="secondary" type="button" onClick={()=>{pendingCheckFocus.current=waitingCheck!.id;if(log.current)positionChat(log.current);}}>
+     {waitingCheck&&<button className="secondary" type="button" onClick={()=>{pendingCheckFocus.current=waitingCheck.id;if(log.current)positionChat(log.current);}}>
        <ClipboardCheck size={16}/>Вас ждёт проверка
       </button>}
      <button className="secondary" type="button" onClick={showRulings}>{rulingLabel}{proposals.length?' · '+proposals.length:''}</button>
@@ -497,22 +580,80 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      </div>
     </form>
    </>
-  );
- }
+ );
  const daylight:Daylight={
   timeOfDay:state.timeOfDay??'day',
   pending,
   change:gm&&!playerPreview?value=>void command({type:'time.set',value}):undefined,
  };
- const previewState=playerPreview?playerView(state,'preview'):undefined;
+ const previewState=usePlayerPerspective(state,previewId);
  const viewScene=previewState?.scenes[0]??scene;
- const sceneForBoard=playerPreview?floorMap(viewScene,floorId):boardMap;
- const floorEffects=((previewState??state).combat.effects??[]).filter(effect=>(effect.floorId??groundFloor)===floorId)
+ const viewer=previewId??uid;
+ const previewFloorKey=JSON.stringify([world.id,viewScene.id,viewer]);
+ const [viewFloor,setViewFloor]=useState<{key:string;id:string}>();
+ const ownPreviewFloor=previewState?.region?.inside?.sceneId===viewScene.id?
+  floorOf(viewScene.tokens.find(t=>t.ownerId===viewer)??{}):groundFloor;
+ const boardFloor=playerPreview?(viewFloor?.key===previewFloorKey&&hasFloor(viewScene,viewFloor.id)?viewFloor.id:ownPreviewFloor):floorId;
+ const chooseBoardFloor=playerPreview?(id:string)=>setViewFloor({key:previewFloorKey,id}):chooseFloor;
+ const sceneForBoard=useFloorScene(viewScene,boardFloor);
+ const floorEffects=((previewState??state).combat.effects??[]).filter(effect=>(effect.floorId??groundFloor)===boardFloor)
   .map(effect=>effect.id===delayedStrike?.id&&delayedStrike.start!==undefined?{...effect,createdAt:delayedStrike.start}:effect);
  const heldForDice=delayedStrike?.start===undefined?delayedStrike?.id:undefined;
- const floorControls=<FloorControls scene={viewScene} id={floorId} choose={chooseFloor} gm={gm&&!playerPreview} edit={()=>setModal('floors')}
-  token={token} userId={uid} fall={()=>{if(token){void floorCommand({type:'token.fall',id:token.id}).then(ok=>{if(ok)setFollowFloor(true);});}}} setAltitude={altitude=>{if(token)void floorCommand({type:'token.altitude',id:token.id,altitude});}} follow={followFloor} toggleFollow={()=>{setFloorSelection({key:floorKey,id:floorId});setFollowFloor(value=>!value);}}
+ const floorControls=<FloorControls scene={viewScene} id={boardFloor} choose={chooseBoardFloor} gm={gm&&!playerPreview} edit={()=>setModal('floors')}
+  readOnly={playerPreview} token={playerPreview?undefined:token} userId={viewer} fall={()=>{if(token){void floorCommand({type:'token.fall',id:token.id}).then(ok=>{if(ok)setFollowFloor(true);});}}} setAltitude={altitude=>{if(token)void floorCommand({type:'token.altitude',id:token.id,altitude});}} follow={followFloor} toggleFollow={()=>{setFloorSelection({key:floorKey,id:floorId});setFollowFloor(value=>!value);}}
   travel={(link,end)=>{if(!token)return;void command({type:'floor.travel',sceneId:scene.id,floorId,id:token.id,linkId:link.id}).then(ok=>{if(ok)setFloorSelection({key:floorKey,id:end.floorId});});}}/>;
+ const players=world.members.filter(member=>member.role==='player');
+ const groups=state.groups?state.scenes.flatMap(s=>{
+  const members=players.filter(player=>sceneFor(state,player.userId)===s.id);
+  return members.length?[{scene:s,members}]:[];
+ }):[];
+ const current=scene.tokens.find(t=>t.id===activeCombatToken(state));
+ const next=scene.tokens.find(t=>t.id===nextCombatToken(state,scene));
+ const battleActor=scene.tokens.find(t=>t.id===battleActorId);
+ const waitingReaction=!!(reaction||state.shieldPrompt||resistance);
+ const canAdvance=gm||current?.ownerId===uid;
+ const savingLife=!!current&&state.combat.deathSavePending===current.id&&deathSaves(current)?.status==='dying';
+ async function finishCombatTurn(){
+  if(await command(gm?{type:'combat.next'}:{type:'combat.end-turn',actorId:current?.id})){
+   setSelected(null);setAiming(false);setCombatView('action');
+  }
+ }
+ const controlsTurn=(t:Token|undefined)=>!!t&&(t.ownerId===uid||gm&&!t.ownerId);
+ const reactionId=state.shieldPrompt||reaction?'reaction-choice':resistance&&resistanceTarget?'resistance-choice':null;
+ const turnWindow=!state.combat.lair?.window&&!state.combat.legendary?.window;
+ const turnHint=!playerPreview&&(reactionId?{label:'Ожидается реакция',target:reactionId}:
+  state.combat.active&&turnWindow&&(controlsTurn(current)?{label:'Ваш ход',actor:current!.id}:
+   controlsTurn(next)?{label:'Вы следующий',actor:next!.id}:null));
+ function openTurn(event:React.MouseEvent<HTMLButtonElement>){
+  if(!turnHint)return;
+  if(turnHint.target){
+   focusReaction(turnHint.target);
+  }else{
+   if(turnHint.label==='Ваш ход'&&turnHint.actor)setSelected(turnHint.actor);
+   openMobile('combat',event.currentTarget);
+   if(turnHint.label==='Вы следующий')setCombatView('initiative');
+   requestAnimationFrame(()=>{
+    const target=document.querySelector<HTMLElement>(turnHint.label==='Ваш ход'?'.battle-panel':isMobile?'#table-activity .sheet-close':'#activity-tab-combat');
+    target?.focus({preventScroll:true});
+    if(target&&turnHint.label==='Ваш ход')target.scrollIntoView({block:'nearest'});
+   });
+  }
+ }
+ function focusReaction(id:string){
+  if(isMobile&&mobilePanel)closeMobile(false);
+  requestAnimationFrame(()=>document.getElementById(id)?.querySelector('button')?.focus({preventScroll:true}));
+ }
+ async function openSearchScene(id:string,target?:Token){
+  if(id!==scene.id&&(!gm||!await command({type:'scene.activate',id})))return;
+  if(target){
+   const targetFloor=floorOf(target);
+   setFollowFloor(false);
+   setFloorSelection({key:JSON.stringify([world.id,id]),id:targetFloor});
+   setSelected(target.id);
+   setMapFocus({worldId:world.id,sceneId:id,floorId:targetFloor,tokenId:target.id});
+  }else if(id!==scene.id)setSelected(null);
+  setPreview(null);setModal(null);closeMobile(false);
+ }
  if(loadError||initialWorldId&&isDemo)return <main className="account-login"><Flame size={34}/>
   <h1>{loadError?'Кампания недоступна':'Открываем кампанию…'}</h1>
   {loadError&&<><p role="alert">{loadError}</p><Link className="primary" href="/account">Мои кампании</Link><Link href="/">На главную</Link></>}
@@ -522,6 +663,10 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
    data-ready={ready}
    data-world-id={world.id}
    data-room-online={room.online}
+   data-mobile-panel={mobilePanel??undefined}
+   data-game-tab={tab}
+   data-combat-active={state.combat.active}
+   onKeyDown={event=>{if(event.key==='Escape'&&mobilePanel&&!document.querySelector('dialog[open]')&&matchMedia(mobileLayout).matches){event.stopPropagation();closeMobile();}}}
    className={['app-shell', !sidebar && 'left-closed', compactSidebar && 'compact-open', !activityOpen && 'activity-closed'].filter(Boolean).join(' ')}
   >
    <header className="topbar table-ui">
@@ -554,10 +699,14 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      <div className="table-title" title={[scene.name, scene.subtitle].filter(Boolean).join(" · ")}>
       <h1>{scene.name}</h1>
       {scene.subtitle && <p>{scene.subtitle}</p>}
+      {(isDemo||!connected)&&<span className="mobile-room-state">{isDemo?'Демо':'Связь прервана'}</span>}
      </div>
      <div className="table-heading-actions">
       <SessionBar world={world} scene={scene} uid={uid} region={()=>setModal('region')} overview={()=>{setToast('');setModal('summary');}}/>
       {gm && (<>
+       <button type="button" className="secondary table-request-check" aria-label="Запросить бросок" title="Запросить бросок" onClick={()=>requestCheck()}>
+        <ClipboardCheck size={17}/><span>Проверка</span>
+       </button>
        <button className="secondary scene-editor-button" aria-label="Редактор карт" title="Редактор карт" onClick={() => setModal('map-editor')}>
         <PencilRuler size={16}/><span>Редактор карт</span>
        </button>
@@ -567,7 +716,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
          aria-label="Предпросмотр игрока"
          title="Предпросмотр игрока"
          aria-pressed={playerPreview}
-         onClick={() => setPlayerPreview(!playerPreview)}
+         onClick={() => setPreview(playerPreview?null:{worldId:world.id,choice:players[0]?.userId??'preview'})}
         >
          <Eye size={17}/>
         </button>
@@ -594,6 +743,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       onClick={showWaitingCheck}><ClipboardCheck size={19}/></button>}
      <button
       className="icon-button"
+      data-desktop-activity-toggle
       aria-label={activityOpen ? 'Свернуть панель игры' : 'Показать панель игры'}
       title={activityOpen ? 'Свернуть панель игры' : 'Показать панель игры'}
       aria-expanded={activityOpen}
@@ -602,7 +752,8 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      >
       {activityOpen ? <PanelRightClose size={19}/> : <PanelRightOpen size={19}/>}
      </button>
-     <button className="icon-button" aria-label="Поиск по кампании" title="Поиск по кампании" onClick={() => setModal('search')}>
+     <button className="icon-button" type="button" aria-label="Как играть" title="Как играть" onClick={()=>setModal('help')}><CircleHelp size={18}/></button>
+     <button className="icon-button" aria-label="Поиск по кампании" title="Поиск по кампании" onClick={() => {setQuery('');setModal('search');}}>
       <Search size={18}/>
      </button>
      {gm && !isDemo && (
@@ -617,6 +768,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
    </header>
 
    {compactSidebar && <button className="drawer-scrim" aria-label="Закрыть меню" onClick={() => setCompactSidebar(false)}/>}
+   <div className="campaign-surfaces">
    <aside className="campaign-sidebar table-ui" id="campaign-sidebar" aria-label="Панель кампании"
     onKeyDown={event => {
      if (event.key === 'Escape' && compactSidebar) {
@@ -669,17 +821,16 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
     </section>
 
     <nav className="sidebar-section sidebar-tools" aria-labelledby="tools-heading">
-     <div className="section-heading"><h2 id="tools-heading">Инструменты</h2></div>
+     <div className="section-heading"><h2 id="tools-heading">За столом</h2></div>
      <div className="sidebar-links">
+      <button title="Журнал кампании" aria-label="Журнал кампании" onClick={() => openNote()}><BookOpen size={21}/><span>Журнал</span></button>
+      {state.system.id==='d20'&&<button title="Добыча и торговля" aria-label="Добыча и торговля" onClick={()=>setModal('treasury')}><Coins size={21}/><span>Добыча</span></button>}
       <button title="Каталог SRD" aria-label="Каталог SRD" onClick={() => setModal('catalog')}><Library size={21}/><span>Каталог</span></button>
       {gm&&state.system.id==='d20'&&<button title="Мастерская ведущего" aria-label="Мастерская ведущего" onClick={()=>setModal('workshop')}><Hammer size={21}/><span>Мастерская</span></button>}
-      {state.system.id==='d20'&&<button title="Добыча и торговля" aria-label="Добыча и торговля" onClick={()=>setModal('treasury')}><Coins size={21}/><span>Добыча</span></button>}
-      <button title="Журнал кампании" aria-label="Журнал кампании" onClick={() => openNote()}><BookOpen size={21}/><span>Журнал</span></button>
       <button title="Библиотека костей" aria-label="Библиотека костей" onClick={() => setModal('dice')}><Dices size={21}/><span>Кости</span></button>
       <button onClick={() => setModal('system')} aria-label="Правила системы" title={state.system.name}>
        <Shield size={21}/><span>Правила</span>
       </button>
-      <button title="Горячие клавиши" aria-label="Горячие клавиши" onClick={() => setModal('help')}><Keyboard size={21}/><span>Клавиши</span></button>
       <button title="Настройки стола" aria-label="Настройки стола" onClick={() => setModal('settings')}><Settings2 size={21}/><span>Настройки</span></button>
      </div>
     </nav>
@@ -754,6 +905,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      </>:<p className="muted">{soundName}</p>}
     </section>
    </footer>
+   </div>
 
    <main className="table-main table-ui">
     <div className="map-frame">
@@ -762,15 +914,35 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       scene={sceneForBoard}
       daylight={daylight}
       location={viewScene}
-      onFloor={chooseFloor}
+      onFloor={chooseBoardFloor}
       markers={gm&&!playerPreview?state.journal.flatMap(note=>note.marker?.sceneId===scene.id&&note.marker.floorId===floorId?
        [{id:note.id,title:note.title,x:note.marker.x,y:note.marker.y}]:[]):[]}
       onMarker={openNote}
       floorControls={floorControls}
+      focusToken={!playerPreview&&mapFocus?.worldId===world.id&&mapFocus.sceneId===scene.id&&mapFocus.floorId===boardFloor?mapFocus:undefined}
       overlay={<>
-       {presentation&&<Handout key={presentation.presentation} note={presentation} gm={gm} command={command} pending={pending}/>}
-       <FloatingChat open={chatFloating} onDock={dockChat}>{chatFloating&&renderChat()}</FloatingChat>
-       {reaction&&!state.shieldPrompt&&<div className="shield-choice table-ui" role="region" aria-label={reaction.label}>
+       {playerPreview&&<div className="preview-picker">
+        <label><Eye size={15}/><select aria-label="Предпросмотр для" value={previewChoice??'preview'}
+         onChange={event=>{setPreview({worldId:world.id,choice:event.currentTarget.value});setViewFloor(undefined);}}>
+         <option value="preview">Гость</option>
+         {players.length>0&&<optgroup label="Игроки">{players.map(p=><option key={p.userId} value={p.userId}>{p.name}</option>)}</optgroup>}
+         {groups.length>1&&<optgroup label="Группы">{groups.map(({scene,members})=>
+          <option key={scene.id} value={'group:'+members[0].userId}>{scene.name} · {members[0].name}</option>)}</optgroup>}
+        </select></label>
+        <button type="button" className="icon-button" aria-label="Выйти из предпросмотра" onClick={()=>{setPreview(null);setViewFloor(undefined);}}><X size={16}/></button>
+       </div>}
+       {aiming&&!playerPreview&&<div className="map-aim-instruction" role="status">
+        <Crosshair size={18}/><span>{aimingFor?.mode==='point'?'Укажите точку на карте':'Выберите фишку на карте'}</span>
+        <button type="button" className="secondary" onClick={()=>{
+         setAiming(false);if(isMobile)openMobile('combat');
+        }}>Отмена</button>
+       </div>}
+       {turnHint&&!aiming&&<button className="turn-hint" type="button" onClick={openTurn}>
+        {'target' in turnHint?<Shield size={15}/>:<Swords size={15}/>} {turnHint.label}
+       </button>}
+       {!playerPreview&&presentation&&<Handout key={presentation.presentation} note={presentation} gm={gm} command={command} pending={pending}/>}
+       <FloatingChat open={chatFloating} onDock={dockChat}>{chatFloating&&chatContent}</FloatingChat>
+       {!playerPreview&&reaction&&!state.shieldPrompt&&<div id="reaction-choice" className="shield-choice table-ui" role="region" aria-label={reaction.label}>
         <strong>{scene.tokens.find(t=>t.id===reaction.actorId)?.name} · {reaction.label}</strong>
         <small>{scene.tokens.find(t=>t.id===reaction.targetId)?.name} {reaction.kind==='counter'?'начинает колдовать. Выберите ячейку для прерывания.':'выходит из досягаемости. Можно нанести один удар до ухода.'}</small>
         <div>{reaction.kind==='counter'?reaction.slots.map(level=><button key={level} className="primary" disabled={pending}
@@ -778,7 +950,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
          <button className="primary" disabled={pending} onClick={()=>void command({type:'combat.react',id:reaction.id,accept:true})}>Ударить</button>}
          <button className="secondary" disabled={pending} onClick={()=>void command({type:'combat.react',id:reaction.id,slot:null,accept:false})}>Пропустить</button></div>
        </div>}
-       {state.shieldPrompt&&<div className="shield-choice table-ui" role="region" aria-label="Реакция Щит">
+       {!playerPreview&&state.shieldPrompt&&<div id="reaction-choice" className="shield-choice table-ui" role="region" aria-label="Реакция Щит">
         <strong>{scene.tokens.find(t=>t.id===state.shieldPrompt?.targetId)?.name} · Реакция «Щит»</strong>
         <small>До начала следующего хода +5 к КД и защита от «Волшебной стрелы».</small>
         <div>{state.shieldPrompt.slots.map(level=><button key={level} className="primary" disabled={pending}
@@ -786,7 +958,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
          <button className="secondary" disabled={pending} onClick={()=>void command({type:'combat.shield',id:state.shieldPrompt!.id,slot:null})}>Пропустить</button>
         </div>
        </div>}
-       {resistance&&resistanceTarget&&<div className="shield-choice table-ui" role="region" aria-label="Легендарное сопротивление">
+       {!playerPreview&&resistance&&resistanceTarget&&<div id="resistance-choice" className="shield-choice table-ui" role="region" aria-label="Легендарное сопротивление">
         <strong>{resistanceTarget.name} · Легендарное сопротивление</strong>
         <small>{resistance.effect.name} · спасбросок провален. Осталось применений {resistanceUses(resistanceTarget)}.</small>
         <div>
@@ -795,20 +967,24 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
         </div>
        </div>}
        {modal==='rulings'&&<Rulings key={world.id} context={rulingContext} world={world} uid={uid} selected={rulingContext?.actor??selected} pending={pending} notice={toast} command={command} close={()=>setModal(null)}
-        ask={actor=>{setCheckActor(actor);setToast('');setModal('check-request');}}/>}
+        ask={requestCheck}/>}
        {modal==='check-request'&&gm&&<Modal title="Запрос броска" onClose={()=>setModal(null)} wide>
         <CheckRequestForm initialActor={checkActor} key={world.id} world={world} command={command} pending={pending} notice={toast}
-         onClose={()=>{chatScroll.current=0;setModal(null);if(log.current)positionChat(log.current);}}/>
+         onClose={()=>{
+          chatScroll.current=0;setModal(null);
+          if(isMobile)openMobile('events');else {setActivityOpen(true);setTab('chat');}
+          if(log.current)positionChat(log.current);
+         }}/>
        </Modal>}
       </>}
       fullscreenTools={!chatFloating&&<button type="button" data-open-fullscreen-chat
        className={waitingCheck||unread?'check-notification':undefined} aria-label="Открыть чат" title={waitingCheck?'Чат · есть запрос броска':'Открыть чат'}
        onClick={showWaitingCheck}><MessageSquare size={16}/>{unread||null}</button>}
       gm={gm}
-      userId={uid}
-      paused={state.paused}
-      selected={selected}
-      onSelect={setSelected}
+      userId={viewer}
+      paused={state.paused||playerPreview}
+      selected={playerPreview?null:selected}
+      onSelect={playerPreview?()=>{}:setSelected}
       onSheet={id => { setSelected(id); setModal('character'); }}
       command={floorCommand}
       ping={p => { void addEvent('ping', {...p,floorId,sceneId:scene.id}); }}
@@ -817,7 +993,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       liveTokens={playerPreview ? {} : Object.fromEntries(Object.entries(room.tokens).filter(([,item])=>floorOf(item)===floorId))}
       onDrag={room.send}
       revokedDrag={room.revoked}
-      combat={{...state.combat,effects:floorEffects}}
+      combat={{...(previewState??state).combat,effects:floorEffects}}
       systemId={state.system.id}
       onError={notify}
       heldForDice={heldForDice}
@@ -826,29 +1002,63 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       aim={tab==='combat'?aim:null}
       areaAim={tab==='combat'&&areaAim?.actorId===battleActorId?areaAim:null}
       onCancelAim={()=>setAiming(false)}
-      onTarget={point => { setAim({...point,floorId}); setAiming(false); }}
+      onTarget={point=>{
+       if(aimingFor?.mode==='token'&&!point.id)return;
+       setAim({...point,floorId});setAiming(false);
+       if(isMobile)openMobile('combat');
+      }}
      />
     </div>
 
-    <section className="dice-console" aria-label="Броски костей">
-     <div className="roll-context">
-     <div className="board-footer">
-      <span><Users size={14}/>Персонажи <strong>{sceneForBoard.tokens.length}</strong></span>
-      <span>
-       <Grid2X2 size={14}/>
-       {boardMap.grid === 'none' ? 'Без сетки' : boardMap.grid === 'hex' ? 'Гексы' : 'Квадратная сетка'}
-       {boardMap.grid !== 'none' && <span>· {boardMap.distance.toLocaleString('ru-RU')} {boardMap.unit} / кл.</span>}
-      </span>
+    <section id="table-dice" className="dice-console" aria-label="Броски костей">
+     <div className="mobile-sheet-header">
+      <h2>Бросок костей</h2>
+      <button className="sheet-close icon-button" type="button" aria-label="Закрыть броски" onClick={()=>closeMobile()}><X size={18}/></button>
      </div>
+     {gm&&<button type="button" className="secondary mobile-request-check" onClick={()=>requestCheck()}><ClipboardCheck size={17}/>Запросить бросок</button>}
+     <div className="dice-tray">
+      <div className="dice-picker">
+       <div className="dice-picker-heading">
+        <span>Выберите кость</span>
+        <button className="icon-button dice-library-button" aria-label="Все кости и формулы" title="Все кости и формулы" onClick={() => setModal('dice')}>
+         <Library size={17}/><span>Библиотека</span>
+        </button>
+       </div>
+       <div className="control-group quick-dice" role="group" aria-label="Быстрый выбор костей">
+        {QUICK_DICE.map(n => (
+         <button type="button" key={n} aria-label={'Выбрать d' + n} aria-pressed={formula === '1d' + n} onClick={() => setFormula('1d' + n)}>
+          d{n}
+         </button>
+        ))}
+        <button type="button" aria-label="Выбрать Fate" aria-pressed={formula === '4dF'} onClick={() => setFormula('4dF')}>Fate</button>
+       </div>
+      </div>
+      <form className="roll-form" onSubmit={e => { e.preventDefault(); void roll(); }}>
+       <div className="roll-fields">
+        <label className="roll-field">
+         <span>Формула броска</span>
+         <input aria-label="Формула броска" value={formula} onChange={e => setFormula(e.target.value)} maxLength={300} spellCheck={false}/>
+        </label>
+        <div className="roll-field">
+         <span>Кто увидит бросок</span>
+         <Audience world={world} value={visibility} change={setVisibility}/>
+        </div>
+       </div>
+       <button className="primary roll-button" disabled={rolling || !ready}>
+        <Dices size={17}/>{rolling ? 'Бросаем…' : 'Бросить'}
+       </button>
+      </form>
+     </div>
+     {macroToken&&<div className="roll-context">
      <div className="macro-bar">
-      <h2 className="macro-heading" title={macroToken?.name}>Макросы{macroToken&&<span>{macroToken.name}</span>}</h2>
+      <h2 className="macro-heading" title={macroToken?.name}>Макросы<span>{macroToken.name}</span></h2>
       <div className="macro-buttons" role="group" aria-label={macroToken?'Макросы '+macroToken.name:'Макросы персонажа'}>
        {macros.map(m => (
         <button key={m.id} onClick={() => void roll(m.formula)} title={m.formula} disabled={rolling}>
          {m.name}<code>{m.formula}</code>
         </button>
        ))}
-       {macros.length===0&&<span className="macro-empty">{macroToken?'Нет макросов':token?'Макросы доступны владельцу и ведущему':'Выберите персонажа'}</span>}
+       {macros.length===0&&<span className="macro-empty">Нет макросов</span>}
       </div>
       {macroToken&&(
        <button className="icon-button" aria-label="Настроить макросы" title="Настроить макросы" onClick={()=>{
@@ -859,35 +1069,30 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
        </button>
       )}
      </div>
-     </div>
-     <div className="dice-tray">
-      <div className="dice-picker">
-       <button className="icon-button dice-library-button" aria-label="Все кости и формулы" title="Все кости и формулы" onClick={() => setModal('dice')}>
-        <Dices size={19}/>
-       </button>
-       <div className="control-group quick-dice" role="group" aria-label="Быстрый выбор костей">
-        {QUICK_DICE.map(n => (
-         <button key={n} aria-label={'Выбрать d' + n} aria-pressed={formula === '1d' + n} onClick={() => setFormula('1d' + n)}>
-          d{n}
-         </button>
-        ))}
-        <button aria-label="Выбрать Fate" aria-pressed={formula === '4dF'} onClick={() => setFormula('4dF')}>Fate</button>
-       </div>
-      </div>
-      <form className="roll-form" onSubmit={e => { e.preventDefault(); void roll(); }}>
-       <div className="formula-input">
-        <input aria-label="Формула броска" value={formula} onChange={e => setFormula(e.target.value)} maxLength={300} spellCheck={false}/>
-        <Audience world={world} value={visibility} change={setVisibility} compact/>
-       </div>
-       <button className="primary roll-button" disabled={rolling || !ready}>
-        <Dices size={17}/>{rolling ? 'Бросаем…' : 'Бросить'}
-       </button>
-      </form>
-     </div>
+     </div>}
     </section>
    </main>
 
+   {mobilePanel&&<button type="button" className="mobile-panel-scrim" aria-label="Вернуться на карту" onClick={()=>closeMobile()}/>}
+   <nav className="mobile-actions table-ui" aria-label="Действия за столом">
+    {MOBILE_ACTIONS.map(({id,label,icon:Icon})=><button key={id} type="button" aria-pressed={mobilePanel===id}
+     data-waiting={id==='events'&&waitingCheck?true:undefined} aria-label={id==='events'&&waitingCheck?'События · вас ждёт проверка':undefined}
+     aria-controls={id==='roll'?'table-dice':'table-activity'} onClick={event=>{
+      if(mobilePanel===id)closeMobile();
+      else {
+       openMobile(id,event.currentTarget);
+       if(id==='events'&&waitingCheck)showWaitingCheck();
+      }
+     }}><Icon size={17}/><span>{label}</span></button>)}
+   </nav>
    <aside className="activity-sidebar table-ui" id="table-activity" aria-label="Панель игры" hidden={!activityOpen}>
+    <div className="mobile-sheet-header">
+     <div className="mobile-sheet-title">
+      <h2 id="mobile-activity-title">{ACTIVITY_TABS.find(item=>item.id===tab)?.label}</h2>
+      {tab==='combat'&&state.combat.active&&<span title={current?.name}>Раунд {state.combat.round}{current?' · '+current.name:''}</span>}
+     </div>
+     <button className="sheet-close icon-button" type="button" aria-label="Закрыть панель игры" onClick={()=>closeMobile()}><X size={18}/></button>
+    </div>
     <div
      className="activity-tabs"
      role="tablist"
@@ -923,58 +1128,93 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       </button>
      ))}
     </div>
-    <div className="activity-pane" role="tabpanel" id="activity-panel" aria-labelledby={'activity-tab-' + tab} tabIndex={0}>
+    <div className="activity-pane" data-tab={tab} role={isMobile?'region':'tabpanel'} id="activity-panel"
+     aria-labelledby={isMobile?'mobile-activity-title':'activity-tab-' + tab} tabIndex={0}>
      {tab==='chat'&&(chatFloating
       ? <div className="empty-panel"><p>Чат открыт в отдельном окне.</p><button className="secondary" type="button" onClick={dockChat}>Вернуть в панель</button></div>
       : <>
        <div className="chat-dock-heading">
         <span>Чат</span>
-        <button ref={detachChatButton} type="button" className="icon-button" aria-label="Открепить чат" title="Открепить чат" onClick={()=>setChatFloating(true)}><PictureInPicture2 size={17}/></button>
+        <button ref={detachChatButton} type="button" className="icon-button" aria-label="Открепить чат" title="Открепить чат" onClick={()=>setChatFloating(true)}><PictureInPicture2 size={17}/><span className="chat-detach-label">Отдельное окно</span></button>
        </div>
-       {renderChat()}
+       {chatContent}
       </>)}
-     {tab === 'combat' && (
-      <>
-       <div className="activity-heading">
-        <h2>Порядок ходов</h2>
-        {state.combat.active && <span className="subtle-tag">Раунд {state.combat.round}</span>}
+     {tab==='combat'&&state.combat.active&&<>
+      <div className="combat-navigation">
+       <div className="combat-round">
+        <span>Раунд {state.combat.round}</span>
+        {current&&(combatView!=='action'||battleActorId!==current.id)&&<strong title={current.name}>{current.name}</strong>}
+        {reactionId&&<button type="button" className="secondary combat-reaction" onClick={()=>focusReaction(reactionId)}><Shield size={15}/>{resistance?'Открыть решение':'Открыть реакцию'}</button>}
+        {current&&canAdvance&&battleActorId!==current.id&&<button type="button" className="secondary" onClick={()=>{
+         setSelected(current.id);setAiming(false);setCombatView('action');
+        }}>К текущему ходу</button>}
        </div>
-       <div className="panel-content">
-        {state.combat.active ? (
-         <>
-           {gm&&state.combat.legendary?.window&&<div className="vitality-card">
-            <strong>Легендарные действия</strong>
-            {legendaryActors(state,state.combat.legendary.window.after).map(actor=><button key={actor.id} type="button" className="secondary"
-             aria-pressed={battleActorId===actor.id} onClick={()=>setSelected(actor.id)}>{actor.name} · {legendaryPoints(state,actor)} из {actor.legendaryMax}</button>)}
-           </div>}
-          {state.combat.order.map(id => {
-           const t = scene.tokens.find(t => t.id === id);
-           return t ? (
-            <button className={'combatant' + (t.id === activeCombatToken(state) ? ' active' : '')} key={id} onClick={() => { setSelected(id); setModal('character'); }}>
-             <b>{t.initiative}</b><Portrait token={t} size={36}/>
-             <span><strong>{t.name}</strong><small>{!gm&&scene.privateStats?.hp&&t.faction==='hostile'?'Хиты скрыты':t.hp+' / '+t.maxHp+' ОЗ'}{state.combat.tactics?.surprised?.includes(t.id)&&' · Врасплох'}{state.system.id==='d20'&&t.hp<=0?' · '+vitalityLabel(t):''}</small></span>
-             {t.id === activeCombatToken(state) && <ChevronRight size={17}/>}
-            </button>
-           ) : null;
-          })}
-          {gm&&!state.combat.lair?.window&&!state.combat.legendary?.window&&!resistance&&<InitiativeControls key={state.combat.encounterId??scene.id}
-           scene={scene} combat={state.combat} command={command} pending={pending}/>}
-          <button type="button" className="secondary" onClick={showRulings}>{rulingLabel}</button>
-          <Audience world={world} value={visibility} change={setVisibility} label="Видимость боевого броска"/>
-          {gm&&state.system.id==='d20'&&<label className="check-label"><input type="checkbox" checked={voluntary} onChange={e=>setVoluntary(e.target.checked)}/>Обычное движение мастером с реакциями</label>}
-           {gm&&state.combat.lair?.window?
-            <LairTurn key={world.id+':'+state.combat.round} state={state} scene={scene} command={command} pending={pending}/>:
-            <BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify} onShowRoll={showBattleRoll}/>}
-          {gm && (
-           <>
-             {!state.combat.lair?.window&&<button className="primary full" disabled={!!resistance||pending} onClick={() => void command({type: 'combat.next'})}>{state.combat.legendary?.window?'Закрыть окно и передать ход':'Следующий ход'}<ChevronRight size={16}/></button>}
-             {state.combatUndo&&<button className="secondary full" disabled={pending} onClick={()=>void command({type:'combat.undo'})}>Отменить последнее действие</button>}
-            <button className="secondary full" onClick={() => void command({type: 'combat.stop'})}>Завершить бой</button>
-           </>
-          )}
-         </>
-        ) : (
-         <>
+       <div className="combat-views" role="group" aria-label="Панель боя">
+        {COMBAT_VIEWS.map(view=><button key={view.id} type="button" aria-pressed={combatView===view.id}
+         aria-controls={'combat-view-'+view.id} onClick={()=>setCombatView(view.id)}>{view.label}</button>)}
+       </div>
+      </div>
+      <div ref={combatScroll} className="panel-content combat-workspace">
+       <section id="combat-view-action" aria-label="Действие на ходу" hidden={combatView!=='action'}>
+        {gm&&state.combat.legendary?.window&&<div className="vitality-card">
+         <strong>Легендарные действия</strong>
+         {legendaryActors(state,state.combat.legendary.window.after).map(actor=><button key={actor.id} type="button" className="secondary"
+          aria-pressed={battleActorId===actor.id} onClick={()=>setSelected(actor.id)}>{actor.name} · {legendaryPoints(state,actor)} из {actor.legendaryMax}</button>)}
+        </div>}
+        {gm&&state.combat.lair?.window?<LairTurn key={world.id+':'+state.combat.round} state={state} scene={scene} command={command} pending={pending}/>:battleActor&&(gm||battleActor.ownerId===uid)?
+         <BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify}
+          audience={<Audience world={world} value={visibility} change={setVisibility} label="Видимость боевого броска"/>}/>:
+         <div className="combat-wait">
+          <Clock size={20}/>
+          <div>
+           <h3>{next?.ownerId===uid?'Вы следующий':current?'Сейчас ходит '+current.name:'Ожидается следующий ход'}</h3>
+           <p>{next?.ownerId===uid?'Можно посмотреть действия своего героя заранее.':'Порядок ходов доступен в очереди.'}</p>
+          </div>
+          <div className="combat-wait-actions">
+           <button type="button" className="secondary" onClick={()=>setCombatView('initiative')}>Смотреть очередь</button>
+           {ownHero&&<button type="button" className="secondary" onClick={()=>setSelected(ownHero.id)}>Действия моего героя</button>}
+          </div>
+         </div>}
+       </section>
+       <section id="combat-view-initiative" aria-label="Очередь ходов" hidden={combatView!=='initiative'}>
+        {state.combat.order.map(id=>{
+         const t=scene.tokens.find(t=>t.id===id);
+         return t?<button className={'combatant'+(t.id===current?.id?' active':'')} key={id}
+          onClick={()=>{setSelected(id);setModal('character');}}>
+          <b>{t.initiative}</b><Portrait token={t} size={36}/>
+          <span><strong>{t.name}</strong><small>{!gm&&scene.privateStats?.hp&&t.faction==='hostile'?'Хиты скрыты':t.hp+' / '+t.maxHp+' ОЗ'}{state.combat.tactics?.surprised?.includes(t.id)&&' · Врасплох'}{state.system.id==='d20'&&t.hp<=0?' · '+vitalityLabel(t):''}</small></span>
+          {t.id===current?.id&&<ChevronRight size={17}/>}
+         </button>:null;
+        })}
+        {gm&&!state.combat.lair?.window&&!state.combat.legendary?.window&&!resistance&&<InitiativeControls key={state.combat.encounterId??scene.id}
+         scene={scene} combat={state.combat} command={command} pending={pending}/>}
+        {gm&&<details className="combat-settings">
+         <summary>Управление боем</summary>
+         {state.system.id==='d20'&&<label className="check-label"><input type="checkbox" checked={voluntary} onChange={e=>setVoluntary(e.target.checked)}/>Обычное движение мастером с реакциями</label>}
+         {savingLife&&<button type="button" className="secondary" disabled={waitingReaction||pending} onClick={()=>void finishCombatTurn()}>Передать ход без ручного спасброска</button>}
+         <button type="button" className="secondary" disabled={pending} onClick={()=>void command({type:'combat.stop'})}>Завершить бой</button>
+        </details>}
+        {gm&&<EncounterPanel key={floorKey} scene={scene} world={world} command={command} pending={pending}/>}
+       </section>
+       <section id="combat-view-log" aria-label="Журнал боя" hidden={combatView!=='log'}>
+        {state.combat.effects?.length?<BattleLog world={world} command={command} onShowRoll={showBattleRoll}/>:
+         <div className="empty-panel"><p>Здесь появятся действия и броски боя.</p></div>}
+       </section>
+      </div>
+      <div className="combat-toolbar">
+       <button type="button" className="secondary battle-ruling" aria-label={rulingLabel} onClick={showRulings}>
+        <span className="ruling-full">{rulingLabel}</span><span className="ruling-short">{gm?'Решение':'Предложить'}</span>
+       </button>
+       {gm&&state.combatUndo&&<button type="button" className="icon-button" aria-label="Отменить последнее действие" title="Отменить последнее действие" disabled={pending}
+        onClick={()=>void command({type:'combat.undo'})}><Undo2 size={17}/></button>}
+       {canAdvance&&!state.combat.lair?.window&&<button type="button" className="secondary turn-next"
+        disabled={pending||waitingReaction||savingLife} onClick={()=>void finishCombatTurn()}>
+        {state.combat.legendary?.window?'Закрыть окно и передать ход':gm?'Следующий ход':'Конец хода'}<ChevronRight size={17}/>
+       </button>}
+      </div>
+     </>}
+     {tab==='combat'&&!state.combat.active&&(
+       <div className="panel-content combat-workspace">
           <div className="empty-panel"><Swords size={23}/><div><h3>Бой не начат</h3><p>Очередь определяется инициативой персонажей на сцене.</p></div></div>
           {gm&&state.system.id==='d20'&&<details><summary>Кого застали врасплох{surprise.length?' · '+surprise.length:''}</summary>
            {scene.tokens.filter(t=>!t.reserve).map(t=><label key={t.id} className="check-label"><input type="checkbox" checked={surprise.includes(t.id)}
@@ -988,16 +1228,13 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
             {casters.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
            </select></label>
            <Audience world={world} value={visibility} change={setVisibility} label="Видимость магии вне боя"/>
-           {explorationOpen&&<BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify} onShowRoll={showBattleRoll}/>}
+           {explorationOpen&&<BattlePanel openRuling={openRuling} key={targetKey??world.id} world={world} userId={uid} actorId={battleActorId} aim={aim} aiming={aiming} onAim={setAiming} onTarget={setAim} onAreaChange={setAreaAim} command={command} notify={notify}/>}
           </details>}
           {gm&&state.combatUndo&&<button type="button" className="secondary full" onClick={()=>void command({type:'combat.undo'})}>Отменить последнее действие</button>}
           {!!state.combat.effects?.length&&<BattleLog world={world} command={command} onShowRoll={showBattleRoll}/>}
 
-         </>
-        )}
         {gm&&<EncounterPanel key={floorKey} scene={scene} world={world} command={command} pending={pending}/>}
        </div>
-      </>
      )}
      {tab === 'characters' && (
       <>
@@ -1005,12 +1242,28 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
         <h2>Персонажи</h2>
         <div className="activity-heading-actions">
          {!isDemo&&<button className="icon-button" aria-label="Из моих токенов" title="Из моих токенов" onClick={()=>{setToast('');setModal('personal-tokens');}}><Library size={17}/></button>}
-         {gm&&<button className="icon-button" aria-label="Добавить персонажа" title="Добавить персонажа" onClick={addToken}><Plus size={17}/></button>}
+         {gm&&<button type="button" className="secondary" aria-label="Добавить персонажа" onClick={addToken}><Plus size={17}/>Добавить</button>}
         </div>
        </div>
        <div className="panel-content">
-        {!isDemo&&state.system.id==='d20'&&<button type="button" className="secondary full" onClick={()=>{setToast('');setModal('heroes');}}>Мои герои и предложения · {state.candidates?.length??0}</button>}
-        {scene.tokens.map(t => (
+        {!gm&&<section className="hero-start">
+         {ownHero?<button className="hero-shortcut" type="button" aria-label={'Открыть лист · '+ownHero.name} onClick={()=>{setSelected(ownHero.id);setModal('character');}}>
+          <Portrait token={ownHero} size={46}/><span><small>Ваш герой</small><strong>{ownHero.name}</strong><span>{ownHero.hp} / {ownHero.maxHp} хитов</span></span><ChevronRight size={18}/>
+         </button>:<>
+          <h3>Выберите героя</h3>
+          {claimable.length?<>
+           {!canClaim&&<p className="muted">{state.paused?'Выбор откроется, когда мастер продолжит игру.':'Выбрать героя можно после боя.'}</p>}
+           {claimable.map(hero=><button className="secondary full" type="button" key={hero.id} disabled={pending||!canClaim}
+            aria-label={'Выбрать героя «'+hero.name+'»'}
+            onClick={async()=>{
+             if(await command({type:'hero.claim',sceneId:scene.id,id:hero.id})){setSelected(hero.id);setModal('character');}
+            }}><Portrait token={hero} size={28}/>{hero.name}</button>)}
+          </>:<p className="muted">{state.system.id==='d20'?'Предложите героя из своей библиотеки или попросите мастера выдать вам персонажа.':'Попросите мастера выдать вам персонажа.'}</p>}
+         </>}
+        </section>}
+        {!isDemo&&state.system.id==='d20'&&<button type="button" className="secondary full" onClick={()=>{setToast('');setModal('heroes');}}>Мои герои и предложения{state.candidates?.length?' · '+state.candidates.length:''}</button>}
+        {!gm&&ownHero&&scene.tokens.some(t=>t.id!==ownHero.id)&&<h3 className="scene-cast-heading">На сцене</h3>}
+        {scene.tokens.filter(t=>t.id!==ownHero?.id&&!claimable.includes(t)).map(t => (
          <button className="character-card" key={t.id} onClick={() => { setSelected(t.id); setModal('character'); }}>
           <Portrait token={t} size={40}/>
           <span>
@@ -1029,10 +1282,11 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
       <>
        <div className="activity-heading">
         <h2>Журнал кампании</h2>
-        <button className="icon-button" aria-label="Открыть редактор журнала" title="Открыть редактор журнала" onClick={() => openNote()}><ArrowUpRight size={18}/></button>
+         <button type="button" className="secondary" onClick={() => openNote()}><ArrowUpRight size={15}/>Открыть</button>
        </div>
        <div className="panel-content">
-        {state.journal.length === 0 && <div className="empty-panel"><BookOpen size={23}/><p>В журнале пока нет записей.</p></div>}
+         <button className="secondary full journal-story-link" type="button" onClick={()=>{setToast('');setModal('summary');}}><BookOpen size={16}/>Где мы и что дальше</button>
+         {state.journal.length === 0 && <div className="empty-panel"><BookOpen size={23}/><p>{gm?'Запишите задание, улику или итоги игры.':'Здесь появятся задания и записи, которыми поделится мастер.'}</p></div>}
         {state.journal.map(n => (
          <button className="note-card" key={n.id} onClick={() => openNote(n.id)}>
           <span>{n.public ? <BookOpen size={14}/> : <LockKeyhole size={14}/>} {noteLabel(n)}</span>
@@ -1045,30 +1299,46 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
      )}
     </div>
    </aside>
- {toast&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='personal-tokens'&&modal!=='check-request'&&<div className="toast table-ui" role="status"><span>{toast}</span><button className="icon-button" aria-label="Закрыть уведомление" onClick={()=>setToast('')}><X size={15}/></button></div>}
+ {confirmation.status&&<div className="action-confirmation table-ui" data-phase={confirmation.status.phase}>
+  <span role="status">{confirmation.status.label} · {{sending:'отправляется',accepted:'подтверждено',unconfirmed:'ответ не получен'}[confirmation.status.phase]}</span>
+  {confirmation.status.phase==='unconfirmed'&&<button type="button" className="secondary" onClick={confirmation.retry}>Повторить отправку</button>}
+  {confirmation.status.phase==='accepted'&&<button type="button" className="icon-button" aria-label="Скрыть подтверждение" onClick={confirmation.clear}><X size={15}/></button>}
+ </div>}
+ {toast&&modal!=='rulings' &&modal!=='map-editor'&&modal!=='personal-tokens'&&modal!=='token-appearance'&&modal!=='check-request'&&<div className="toast table-ui" role="status"><span>{toast}</span><button className="icon-button" aria-label="Закрыть уведомление" onClick={()=>setToast('')}><X size={15}/></button></div>}
  {animation&&<DiceStage roll={animation.roll} custom={animation.custom} color={color} reduced={reduced} sound={diceAudio} criticalSounds={animation.criticalSounds} onClose={closeAnimation}/>}
  {modal==='map-editor'&&gm&&<MapEditor key={floorKey+floorId} scene={floorId===groundFloor?boardMap:{...boardMap,name:scene.floors!.find(f=>f.id===floorId)!.name}} worldId={world.id} scope={uid} draftKey={'lvt-map-draft-'+uid+'-'+world.id+'-'+scene.id+(floorId===groundFloor?'':'-'+floorId)} command={floorCommand} upload={upload} onClose={()=>setModal(null)} notify={notify} notice={toast}/>}
- {modal&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='check-request'&&<Modal title={modal==='catalog'?'Каталог SRD':modal==='character'?(token?.name??'Персонаж'):({workshop:'Мастерская ведущего',heroes:'Мои герои и предложения',treasury:'Добыча и торговля',summary:'Сводка партии',campaigns:'Кампании',floors:'Этажи и переходы',region:'Карта региона',scene:'Настройки сцены',dice:'Библиотека костей',system:'Игровая система',journal:'Журнал кампании',macros:'Макросы','personal-tokens':'Мои токены',settings:'Настройки стола',invite:'Приглашение в кампанию',search:'Поиск по кампании',help:'Горячие клавиши',delete:'Удаление кампании'}[modal]??'Lucifer Virtual Table')} subtitle={macroEditorToken?.name} onClose={()=>setModal(null)} actions={modal==='character'&&token&&<button className="secondary" onClick={showRulings}>{rulingLabel}</button>}
- wide={['character','workshop','heroes','treasury','dice','system','journal','catalog','region'].includes(modal)}>
+ {modal&&modal!=='rulings'&&modal!=='map-editor'&&modal!=='check-request'&&<Modal key={modal} title={modal==='catalog'?'Каталог SRD':characterModal?(token?.name??'Персонаж'):({workshop:'Мастерская ведущего',heroes:'Мои герои и предложения',treasury:'Добыча и торговля',summary:'Приключение',campaigns:'Кампании',floors:'Этажи и переходы',region:'Карта региона',scene:'Настройки сцены',dice:'Библиотека костей',system:'Игровая система',journal:'Журнал кампании',macros:'Макросы','personal-tokens':'Мои токены','token-appearance':'Изменить токен',settings:'Настройки стола',invite:'Приглашение в кампанию',search:'Поиск по кампании',help:'Как играть',delete:'Удаление кампании'}[modal]??'Lucifer Virtual Table')} subtitle={modal==='token-appearance'?appearanceToken?.name:macroEditorToken?.name}
+ onClose={()=>{if(modal==='token-appearance')setToast('');setModal(modal==='token-appearance'&&appearanceToken?'character':null);}}
+ wide={characterModal||['workshop','heroes','treasury','dice','system','journal','catalog','region'].includes(modal)}>
  {modal==='heroes'&&<HeroLibrary world={world} command={command} pending={pending}/>}
  {modal==='workshop'&&gm&&<Workshop world={world} floorId={floorId} command={command} pending={pending}/>}
  {modal==='treasury'&&<Treasury world={world} uid={uid} command={command} pending={pending}/>}
- {toast&&['workshop','heroes','treasury','character','journal','summary','settings'].includes(modal)&&<p className="form-error" role="alert">{toast}</p>}
+ {toast&&(characterModal||['workshop','heroes','treasury','journal','summary','settings'].includes(modal))&&<p className="form-error" role="alert">{toast}</p>}
  {modal==='summary'&&<SessionOverview world={world} scene={scene} uid={uid} command={command} pending={pending}
   openNote={openNote} openHero={id=>{setSelected(id);setFollowFloor(true);setModal('character');}}/>}
  {modal==='catalog'&&<Catalog gm={gm} command={command} members={world.members} notify={notify}/>}
 
- {modal==='character'&&token&&<Adventurer openRuling={openRuling} rollControl={<Audience world={world} value={visibility} change={setVisibility} label="Видимость броска героя"/>} key={floorKey+token.id} token={token} world={world} pending={pending} command={command} userId={uid}
+ {characterModal&&token&&<Adventurer editFirst={modal==='edit-character'} openRuling={openRuling} rollControl={<Audience world={world} value={visibility} change={setVisibility} label="Видимость броска героя"/>} key={floorKey+token.id+modal} token={token} world={world} pending={pending} command={command} userId={uid}
+  sheetTools={<>
+   {gm&&!token.hidden&&(token.faction!=='hostile'||players.some(player=>player.userId===token.ownerId))&&<button type="button" className="secondary" onClick={()=>requestCheck(token.id)}>Проверка для героя</button>}
+   <button type="button" className="secondary" onClick={showRulings}>{rulingLabel}</button>
+   {appearanceToken&&<button type="button" className="secondary" onClick={()=>{setToast('');setModal('token-appearance');}}>Изменить токен</button>}
+  </>}
   onRoll={(formula,label)=>void roll(formula,label)}>
   <CharacterEditor upload={uploadMedia} token={token} world={world} command={command} onClose={()=>setModal(null)} userId={uid}/>
  </Adventurer>}
- {modal==='personal-tokens'&&!isDemo&&<PersonalTokenPicker key={JSON.stringify([world.id,scene.id])}
-  targets={scene.tokens.filter(t=>gm||t.ownerId===uid&&!t.hidden)} canCreate={gm} selected={token?.ownerId===uid?token.id:undefined}
+ {((modal==='personal-tokens'&&!isDemo)||(modal==='token-appearance'&&appearanceToken))&&<PersonalTokenPicker
+  key={JSON.stringify([world.id,scene.id,modal,modal==='token-appearance'?appearanceToken?.id:null])}
+  fixedTarget={modal==='token-appearance'?appearanceToken:undefined}
+  targets={scene.tokens.filter(t=>gm||t.ownerId===uid&&!t.hidden)} canCreate={gm&&modal==='personal-tokens'}
+  selected={token?.ownerId===uid?token.id:undefined}
   pending={pending} error={toast} onApply={async(libraryId,targetId)=>{
+   const current=worldRef.current;
+   if(current.id!==world.id||current.state.activeScene!==scene.id)return;
    setToast('');
    if(await floorCommand({type:'token.from-library',sceneId:scene.id,libraryId,targetId})){
-    setModal(null);
-    notify(targetId?'Внешний вид применён':'Токен добавлен на сцену');
+    setModal(modal==='token-appearance'?'character':null);
+    if(modal==='personal-tokens')notify(targetId?'Внешний вид применён':'Токен добавлен на сцену');
    }
   }}/>}
  {modal==='region'&&<RegionMap daylight={daylight} region={state.region} scenes={state.scenes} gm={gm} command={command}
@@ -1078,7 +1348,7 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  {modal==='scene'&&gm&&<SceneEditor scene={boardMap} upload={upload} save={async patch=>{if(await floorCommand({type:'scene.update',patch}))setModal(null);}}/>}
  {modal==='dice'&&<DiceLibrary system={state.system} onRoll={f=>void roll(f)} onFormula={f=>{setFormula(f);setModal(null);}}/>}
  {modal==='system'&&<SystemEditor system={state.system} gm={gm} onSave={async system=>{if(await command({type:'system',system})){setFormula(system.formula);setModal(null);}}}/>}
- {modal==='journal'&&<JournalEditor key={world.id} world={world} initialId={noteId} activeFloor={floorId} command={command} pending={pending}
+ {modal==='journal'&&<JournalEditor key={world.id+':'+(noteId??'')} world={world} initialId={noteId} activeFloor={floorId} command={command} pending={pending}
   upload={file=>uploadMedia(file,'handout').then(result=>result?.url??null)} close={()=>setModal(null)}/>}
  {modal==='macros'&&(macroEditorToken
   ? <MacroEditor key={macroEditorToken.id} macros={macrosForToken(state,macroEditorToken)} pending={pending} save={macro=>editTokenMacro({type:'macro.save',macro})} remove={id=>editTokenMacro({type:'macro.delete',id})}/>
@@ -1115,8 +1385,17 @@ export default function Table({user,initialWorldId,demoOnly,setup}:{user:User;in
  {modal==='invite'&&<><p>Ссылка действует 24 часа. По ней могут присоединиться до 8 игроков.</p><div className="copy-field"><input aria-label="Ссылка приглашения" readOnly value={invite}/><button className="primary" aria-label="Скопировать приглашение" onClick={()=>void copy(invite)}><Copy size={17}/></button></div><div className="hint">Игрокам нужен аккаунт и доступ к вашему серверу.</div></>}
  {modal==='settings'&&<><h4>Внешний вид и движение</h4><label className="check-label"><input type="checkbox" checked={reduced} onChange={e=>setReduced(e.target.checked)}/>Сократить анимацию костей</label><label>Цвет ваших костей<div className="dice-colors">{['#ad6142','#446b58','#545e96','#814d72','#b39558','#343944'].map(c=><button key={c} aria-label={`Цвет костей ${c}`} style={{background:c}} className={c===color?'selected':''} onClick={()=>setColor(c)}>{c===color&&<Check size={16}/>}</button>)}</div></label><label>Свой цвет<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>{gm&&<><h4>Данные кампании</h4>{!isDemo&&<><CheckpointPanel key={world.id} worldId={world.id} command={command} pending={pending}/><CampaignArchive worldId={world.id} onLoaded={openArchive}/></>}<div className="settings-buttons"><button className="secondary" onClick={exportWorld}><Download size={16}/>Экспорт JSON</button><button className="secondary" onClick={()=>file.current?.click()}><Upload size={16}/>Импорт JSON</button></div><input type="file" accept="application/json,.json" hidden ref={file} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>4_000_000)throw new Error('Файл слишком большой');const data=JSON.parse(await f.text());const imported=stateSchema.parse(data.state??data);if(await command({type:'import',state:imported})){setModal(null);notify('Кампания импортирована');}}catch(e){notify((e as Error).message);}if(file.current)file.current.value='';}}/><p className="muted">Импорт заменяет содержимое текущего стола. JSON содержит сцены, персонажей, макросы и записи. Загруженные изображения в него не включаются.</p>{!isDemo&&<details className="danger-zone"><summary>Удаление кампании</summary><p>Кампания, история бросков и загруженные карты будут удалены.</p><button className="danger-button" onClick={()=>setModal('delete')}>Перейти к удалению</button></details>}</>}<div className="hint">Параметры костей сохраняются только на этом устройстве. Кампания сохраняется на сервере.</div></>}
  {modal==='delete'&&<><p>Чтобы удалить кампанию <strong>{world.title}</strong>, введите её название.</p><input aria-label="Название кампании для удаления" value={query} onChange={e=>setQuery(e.target.value)}/><div className="modal-actions"><button className="danger-button" disabled={query!==world.title} onClick={async()=>{try{await request(`/api/worlds/${world.id}`,{method:'DELETE'});router.replace('/account');}catch(e){notify((e as Error).message);}}}>Удалить кампанию навсегда</button></div></>}
- {modal==='search'&&<><div className="search-field"><Search size={19}/><input autoFocus aria-label="Поиск" placeholder="Сцена, персонаж, заметка или макрос…" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="search-results">{scene.tokens.filter(t=>t.name.toLowerCase().includes(query.toLowerCase())).map(t=><button key={t.id} onClick={()=>{setSelected(t.id);setModal('character');}}><Users size={17}/><span>{t.name}<small>Персонаж</small></span><ArrowUpRight size={15}/></button>)}{state.journal.filter(n=>n.title.toLowerCase().includes(query.toLowerCase())).map(n=><button key={n.id} onClick={()=>openNote(n.id)}><BookOpen size={17}/><span>{n.title}<small>Журнал</small></span><ArrowUpRight size={15}/></button>)}{macros.filter(m=>m.name.toLowerCase().includes(query.toLowerCase())).map(m=><button key={m.id} onClick={()=>{setFormula(m.formula);setModal(null);}}><Dices size={17}/><span>{m.name}<small>{m.formula}</small></span><ArrowUpRight size={15}/></button>)}</div></>}
- {modal==='help'&&<><p className="muted">Перетаскивайте свои токены. Двойной щелчок по персонажу открывает лист. Колесо мыши меняет масштаб; Shift + перетаскивание двигает карту.</p><div className="shortcut-list">{[['V','Выбрать токен'],['H','Двигать карту'],['R','Измерить расстояние'],['P','Пинг на карте'],['B','Линия'],['C','Круглая область'],['O','Открыть туман'],['F','Закрыть область'],['E','Удалить область или туман'],['0','Восстановить масштаб'],['Esc','Снять выбор']].map(([key,label])=><div key={key}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="muted">В чате введите <code>/r 2d20kh1+4</code> для броска. Все формулы и примеры доступны в библиотеке костей.</p></>}
+ {modal==='search'&&<CampaignSearch state={previewState??state} query={query} onQuery={setQuery} pending={pending}
+  macros={playerPreview?[]:macros} onScene={(id,target)=>void openSearchScene(id,target)} onNote={openNote}
+  onMacro={value=>{setFormula(value);setModal(null);if(matchMedia(mobileLayout).matches)openMobile('roll');}}/>}
+ {modal==='help'&&<TableHelp gm={gm} check={requestCheck} journal={()=>openNote()} heroes={()=>{
+  setModal(null);openMobile('hero');
+  if(!isMobile)requestAnimationFrame(()=>document.getElementById('activity-tab-characters')?.focus());
+ }} dice={()=>{
+  setModal(null);
+  if(matchMedia(mobileLayout).matches)openMobile('roll');
+  else requestAnimationFrame(()=>document.querySelector<HTMLElement>('.quick-dice button')?.focus());
+ }}/>}
  </Modal>}
  </div>
  );

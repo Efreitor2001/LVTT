@@ -13,19 +13,30 @@ import {floorMap,groundFloor} from '../game/floors';
 import {mapHistoryKey,recordMapVersions} from './maps';
 import {applyPersonalToken} from './personal-tokens';
 import {isIndividualRegionAction} from '../game/region';
-export async function mutateWorld(worldId:string,userId:string,version:number,command:Command){
+export async function mutateWorld(worldId:string,userId:string,version:number,command:Command,actionId?:string){
  const client=await getPool().connect();
  try{
   await client.query('BEGIN');
   const {rows}=await client.query('SELECT w.state,w.version,m.role,m.name FROM worlds w JOIN members m ON m.world_id=w.id WHERE w.id=$1 AND m.user_id=$2 FOR UPDATE OF w',[worldId,userId]);
   const row=rows[0];if(!row)throw new GameError('Нет доступа к кампании',403);
+  const originalCommand=actionId?JSON.stringify(command):null;
+  const state=row.state as WorldState,member:Member={userId,name:row.name,role:row.role};
+  translateDefaults(state);
+  if(actionId){
+   const {rows:[receipt]}=await client.query(
+    'SELECT version, command=$4::jsonb AS matches FROM action_receipts WHERE world_id=$1 AND user_id=$2 AND id=$3',
+    [worldId,userId,actionId,originalCommand]);
+   if(receipt){
+    if(!receipt.matches)throw new GameError('Этим номером уже подтверждено другое действие',409);
+    await client.query('COMMIT');
+    return {version:row.version,acceptedVersion:receipt.version,state:member.role==='gm'?state:playerView(state,userId)};
+   }
+  }
   // Independent token moves merge against the latest state instead of
   // rejecting a different player's concurrent move as a stale whole-world edit.
   const checksCharacterPosition=isIndividualRegionAction(command)&&typeof command.from==='string';
   const independentAction=['hero.claim','ruling.propose','check.request','check.roll','check.close','time.set'].includes(command.type);
   if(command.type!=='move'&&!checksCharacterPosition&&!independentAction&&!(command.type==='map.save'&&command.mapRevision!==undefined)&&version!==row.version)throw new GameError('Стол уже изменился. Повторите действие.',409);
-  const state=row.state as WorldState,member:Member={userId,name:row.name,role:row.role};
-  translateDefaults(state);
   const gmScene=state.activeScene;
   loadParty(state,member);
   const restoringCheckpoint=command.type==='checkpoint.restore';
@@ -116,6 +127,9 @@ export async function mutateWorld(worldId:string,userId:string,version:number,co
   }
   if(member.role!=='gm'&&next.groups)focus(next,gmScene);
   await client.query('UPDATE worlds SET state=$1,version=$2 WHERE id=$3',[JSON.stringify(next),nextVersion,worldId]);
+  if(actionId)await client.query(
+   'INSERT INTO action_receipts(world_id,user_id,id,command,version) VALUES($1,$2,$3,$4,$5)',
+   [worldId,userId,actionId,originalCommand,nextVersion]);
   let players:string[]|undefined;
   if(command.type==='ruling.propose'||command.type==='hero.propose')players=[userId];
   if(command.type.startsWith('check.')){
@@ -126,6 +140,6 @@ export async function mutateWorld(worldId:string,userId:string,version:number,co
   }
   await publishRoom({worldId,type:'invalidate',version:nextVersion,players},client);
   await client.query('COMMIT');
-  return {version:nextVersion,state:member.role==='gm'?next:playerView(next,userId)};
+  return {version:nextVersion,acceptedVersion:actionId?nextVersion:undefined,state:member.role==='gm'?next:playerView(next,userId)};
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }

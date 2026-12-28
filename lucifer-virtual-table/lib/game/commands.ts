@@ -27,7 +27,7 @@ import type { WorldState, Command, Member, Token } from './types';
 import { stateSchema, tokenSchema, sceneSchema, journalSchema, macroSchema, systemSchema, floorMetadataSchema, floorLinkSchema, floorZoneSchema, groundFloorSchema } from './validation';
 import {GameError} from './errors';
 export {GameError} from './errors';
-import {approachesFear,movementCost,movementLeft,movementProblem,movementTurn} from './movement';
+import {approachesFear,movementCost,movementLeft,movementProblem,movementTurn,nextCombatToken} from './movement';
 import {floorMap,floorMapFields,floorOf,groundFloor,hasFloor,inFloorBounds,linkEnds} from './floors';
 import {isProne} from './vitality';
 import {sightDistance,visibleOnMap,visionSources} from './vision';
@@ -134,7 +134,7 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   if(problem)throw new GameError(problem.message,problem.status);
   if(!gm&&state.system.id==='d20'&&approachesFear(root,token!,[ends.start,ends.end]))throw new GameError('Переход приближает к источнику страха',403);
   if(!gm&&state.combat.active){
-   const cost=movementCost(current,token!,ends.start,[],state.system.id==='d20',state.combatRules?.zoneTriggers===false?undefined:root)+link.cost*(state.system.id==='d20'&&isProne(token!)?2:1);
+   const cost=movementCost(current,token!,ends.start,[],state.system.id==='d20',state.combatRules?.zoneTriggers===false?undefined:root,state.combat)+link.cost*(state.system.id==='d20'&&isProne(token!)?2:1);
    if(cost>movementLeft(state,token!)+.001)throw new GameError('Недостаточно движения для перехода',403);
    state.combat.movement={...state.combat.movement,[token!.id]:(state.combat.movement?.[token!.id]??0)+cost};
   }
@@ -189,13 +189,13 @@ export function applyCommand(original:WorldState,command:Command,member:Member):
   }
   if(!gm&&command.turn!==undefined&&command.turn!==movementTurn(state.combat))throw new GameError('Ход изменился. Начните перемещение заново.',409);
   const counted=state.combat.active&&(!gm||command.voluntary===true);
-  const wholeCost=counted?movementCost(moveScene,token!,to,path,state.system.id==='d20',spellScene):0;
+  const wholeCost=counted?movementCost(moveScene,token!,to,path,state.system.id==='d20',spellScene,state.combat):0;
   if(counted&&startTravel(state,token!,[...path,to],wholeCost,resolveZonePulses))break;
   const start={...token!};
   Object.assign(token!,to);
   const stopped=resolveZonePulses(state,token!,[start,...path.map(p=>({...start,...p})),token!]);
   if(counted){
-   const cost=stopped?movementCost(moveScene,start,token!,stopped,state.system.id==='d20',spellScene):wholeCost;
+   const cost=stopped?movementCost(moveScene,start,token!,stopped,state.system.id==='d20',spellScene,state.combat):wholeCost;
    (state.combat.movement??={})[token!.id]=(state.combat.movement?.[token!.id]??0)+cost;
   }
   break;
@@ -703,6 +703,8 @@ export function playerView(state:WorldState,userId:string):WorldState {
    if(!seen(id)||typeof value==='string'&&!seen(value))delete map![id];
  }
  view.combat.currentTokenId=!state.combat.lair?.window&&!state.combat.legendary?.window&&view.scenes[0].tokens.some(t=>t.id===state.combat.order[state.combat.turn])?state.combat.order[state.combat.turn]:null;
+ const next=nextCombatToken(state,state.scenes.find(s=>s.id===state.activeScene)!);
+ view.combat.nextTokenId=view.combat.currentTokenId&&view.scenes[0].tokens.some(t=>t.id===next&&t.ownerId===userId)?next:null;
  view.combat.order=view.combat.order.filter(id=>view.scenes[0].tokens.some(t=>t.id===id));
  if(view.combat.deathSavePending!==view.combat.currentTokenId)delete view.combat.deathSavePending;
  if(view.combat.effects){

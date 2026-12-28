@@ -5,9 +5,9 @@ import {SpellStudy} from './SpellStudy';
 import {Advancement} from './Advancement';
 import {ClassActions} from './ClassActions';
 import {classActions} from '../../lib/game/class-actions';
-import {Backpack,Sparkles,BookOpen,TrendingUp,Check,Dices,Moon,Plus,Trash2,UserRound} from 'lucide-react';
+import {Backpack,Sparkles,BookOpen,TrendingUp,Check,Dices,Heart,Footprints,Moon,Pencil,Plus,Shield,Trash2,UserRound} from 'lucide-react';
 import {activeCombatToken} from '../../lib/game/movement';
-import {incapacitated} from '../../lib/game/vitality';
+import {deathSaves,incapacitated,vitalityLabel} from '../../lib/game/vitality';
 import {attributeModifier,skills,sheetFormula} from '../../lib/game/tokens';
 import {abilityNames,savingBonus,savingDice} from '../../lib/game/battle';
 import {abilityFormula,armorClass,equipmentList,weaponStats} from '../../lib/game/equipment';
@@ -15,6 +15,7 @@ import {hitDie,longRestWait,potions} from '../../lib/game/rest';
 import {activeRollEffects} from '../../lib/game/timed-effects';
 import {visibleFear} from '../../lib/game/condition-sources';
 import type {Command,InventoryItem,Token,World} from '../../lib/game/types';
+import {Portrait} from './Board';
 
 type Props={
  openRuling:(context:RulingContext)=>void;
@@ -125,13 +126,18 @@ function BackpackPanel({world,token,pending,command,openRuling}:Props){
  </div>;
 }
 
-export function Adventurer({children,userId,onRoll,rollControl,...props}:Props&{
- children:ReactNode;rollControl:ReactNode;userId:string;onRoll:(formula:string,label:string)=>void;
+export function Adventurer({children,userId,onRoll,rollControl,sheetTools,editFirst,...props}:Props&{
+ children:ReactNode;rollControl:ReactNode;sheetTools:ReactNode;userId:string;editFirst:boolean;onRoll:(formula:string,label:string)=>void;
 }){
- const [tab,setTab]=useState<'sheet'|'rolls'|'pack'|'class'|'level'|'spells'>('sheet');
+ const [tab,setTab]=useState<'sheet'|'rolls'|'pack'|'class'|'level'|'spells'|'edit'>(editFirst?'edit':'sheet');
+ const [hasEdited,setHasEdited]=useState(editFirst);
  const {world,token}=props,system=world.state.system;
  const scene=world.state.scenes.find(item=>item.id===world.state.activeScene)!;
- if(world.role!=='gm'&&token.ownerId!==userId)return children;
+ const gm=world.role==='gm',canPlay=gm||token.ownerId===userId;
+ const d20=system.id==='d20',privateStats=!gm&&token.faction==='hostile'?scene.privateStats:undefined;
+ const health=d20&&canPlay?deathSaves(token):null;
+ const level=token.classId?classNames[token.classId]:undefined;
+ const conditionText=[...new Set([health?vitalityLabel(token):'',...token.conditions].filter(Boolean))];
  const attributes=[...new Set([...system.attributes,...Object.keys(token.attributes).filter(key=>system.id!=='d20'||!Object.hasOwn(skills,key))])];
  function rollButton(name:string,bonus:number,label=name,dice:string|null='1d20'){
   if(!dice)return <button key={name} type="button" className="secondary" disabled>{name} · автоматический провал</button>;
@@ -142,19 +148,53 @@ export function Adventurer({children,userId,onRoll,rollControl,...props}:Props&{
    <span>{name}{baseRoll!==base?baseRoll.includes('kh1')?' · преимущество':' · помеха':''}</span><strong>{bonus>=0?'+':''}{bonus}</strong>
   </button>;
  }
- return <div className="character-book">
-  <nav className="session-tabs" aria-label="Разделы персонажа" onClick={event=>{
+ return <div className="character-book" data-playable={canPlay}>
+  {canPlay&&<nav className="session-tabs" aria-label="Разделы персонажа" onClick={event=>{
     if ((event.target as Element).closest('button')) event.currentTarget.closest('.modal-content')?.scrollTo(0, 0);
   }}>
-   <button className="secondary" aria-pressed={tab==='sheet'} onClick={()=>setTab('sheet')}><UserRound size={15}/>Лист</button>
-   <button className="secondary" aria-pressed={tab==='rolls'} onClick={()=>setTab('rolls')}><Dices size={15}/>Броски</button>
+   <button type="button" className="secondary" aria-pressed={tab==='sheet'} onClick={()=>setTab('sheet')}><UserRound size={15}/>Герой</button>
+   <button type="button" className="secondary" aria-pressed={tab==='rolls'} onClick={()=>setTab('rolls')}><Dices size={15}/>Броски</button>
+   <button type="button" className="secondary" aria-label="Рюкзак и отдых" aria-pressed={tab==='pack'} onClick={()=>setTab('pack')}><Backpack size={15}/>Рюкзак</button>
    {system.id==='d20'&&token.classId&&!token.monsterId&&Object.keys(token.maxSpellSlots??token.spellSlots??{}).length>0&&<button type="button" className="secondary" aria-pressed={tab==='spells'} onClick={()=>setTab('spells')}><BookOpen size={15}/>Заклинания</button>}
    {system.id==='d20'&&token.classId&&!token.monsterId&&<button type="button" className="secondary" aria-pressed={tab==='level'} onClick={()=>setTab('level')}><TrendingUp size={15}/>Развитие</button>}
    {system.id==='d20'&&(token.concentration||classActions(token).length>0||token.classId==='warlock')&&<button type="button" className="secondary" aria-pressed={tab==='class'} onClick={()=>setTab('class')}><Sparkles size={15}/>Класс</button>}
-   <button className="secondary" aria-pressed={tab==='pack'} onClick={()=>setTab('pack')}><Backpack size={15}/>Рюкзак и отдых</button>
-  </nav>
+  </nav>}
   <div className="character-page">
-  <div hidden={tab!=='sheet'}>{children}</div>
+  {hasEdited&&canPlay&&<div hidden={tab!=='edit'}>{children}</div>}
+  {tab==='sheet'&&<div className="hero-sheet-overview">
+   <div className="hero-sheet-portrait">
+    <Portrait token={token} size={72}/>
+    <div><h3>{level??(token.faction==='hostile'?'Противник':token.faction==='neutral'?'Нейтральный':'Участник отряда')}</h3>
+     {level&&<p>{token.level??1} уровень</p>}
+    </div>
+    {canPlay&&(gm||!world.state.combat.active)&&<button type="button" className="secondary hero-sheet-edit" aria-label="Изменить лист" title="Изменить лист" onClick={()=>{setHasEdited(true);setTab('edit');}}>
+     <Pencil size={16}/><span>Изменить лист</span>
+    </button>}
+   </div>
+   <dl className="hero-sheet-stats">
+    <div><dt><Heart size={16}/>Хиты</dt><dd>{privateStats?.hp?'?':token.hp+' / '+token.maxHp}</dd>
+     {!privateStats?.hp&&<meter aria-label="Хиты" min={0} max={token.maxHp} value={Math.max(0,Math.min(token.hp,token.maxHp))}/>}</div>
+    <div><dt title="Класс доспеха"><Shield size={16}/>Защита</dt><dd>{privateStats?.armor?'?':armorClass(token)}</dd></div>
+    <div><dt><Footprints size={16}/>Скорость</dt><dd>{token.speed??9} <small>{scene.unit}</small></dd></div>
+   </dl>
+    {conditionText.length>0&&<ul className="hero-sheet-conditions" aria-label="Состояния">{conditionText.map(condition=><li key={condition}>{condition}</li>)}</ul>}
+   {canPlay&&<section className="hero-sheet-rolls">
+    <div className="hero-sheet-roll-heading"><h3>Быстрая проверка</h3>{rollControl}</div>
+    <div className="quick-rolls">{system.attributes.map(name=>rollButton(name,attributeModifier(token,name)))}</div>
+    {d20&&<button type="button" className="secondary" onClick={event=>{
+     event.currentTarget.closest('.modal-content')?.scrollTo(0,0);setTab('rolls');
+    }}>Все навыки и спасброски</button>}
+   </section>}
+   {!!token.traits?.length&&!privateStats?.abilities&&<details className="hero-sheet-traits">
+    <summary>Особенности персонажа</summary>
+    <ul>{token.traits.map((trait,index)=><li key={index}>{trait}</li>)}</ul>
+   </details>}
+   {!canPlay&&!privateStats?.abilities&&attributes.length>0&&<details className="hero-sheet-traits">
+    <summary>Характеристики</summary>
+    <ul>{attributes.map(name=><li key={name}>{name}: {attributeModifier(token,name)}</li>)}</ul>
+   </details>}
+   <div className="hero-sheet-tools">{sheetTools}</div>
+  </div>}
   {tab==='rolls'&&<div className="adventure-panel">
    {rollControl}<h3>Характеристики</h3>
    <div className="quick-rolls">{attributes.map(name=>rollButton(name,attributeModifier(token,name)))}</div>

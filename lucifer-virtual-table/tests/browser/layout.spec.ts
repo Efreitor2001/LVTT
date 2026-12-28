@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 test('all dialogs fit a short viewport and keep the close control visible',async({page})=>{
  await page.setViewportSize({width:1366,height:650});await page.goto('/table?demo=1');await page.locator('.app-shell[data-ready="true"]').waitFor();
- for(const name of ['Правила системы','Библиотека костей','Журнал кампании','Настройки стола','Горячие клавиши','Настроить сцену']){
+ for(const name of ['Правила системы','Библиотека костей','Журнал кампании','Настройки стола','Как играть','Настроить сцену']){
   await page.getByRole('button',{name,exact:true}).click();const dialog=page.locator('dialog[open]');await expect(dialog).toBeVisible();
   const box=await dialog.boundingBox();expect(box!.y).toBeGreaterThanOrEqual(8);expect(box!.y+box!.height).toBeLessThanOrEqual(642);expect(box!.x).toBeGreaterThan(0);
   await expect(dialog.getByRole('button',{name:'Закрыть окно'})).toBeInViewport();await dialog.getByRole('button',{name:'Закрыть окно'}).click();
@@ -74,12 +74,16 @@ test('table controls keep separate hit areas and the mobile menu preserves the b
  await page.locator('.app-shell[data-ready=true]').waitFor();
  for (const width of [1440, 1060, 390, 320]) {
   await page.setViewportSize({width, height: 844});
-  for (const selector of ['.map-tools', '.drawing-tools', '.quick-dice', '.scene-controls', '.board-view-switch', '.activity-tabs']) {
+  for (const selector of ['.map-tools', '.drawing-tools', '.quick-dice', '.scene-controls', '.board-view-switch', width<=800?'.mobile-actions':'.activity-tabs']) {
+   const mobilePanel=width<=800&&selector==='.quick-dice'?'Бросок':null;
+   const action=mobilePanel?page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:mobilePanel,exact:true}):null;
+   if(action)await action.click();
    const distance = await page.locator(selector).evaluate(group => {
     const rects = Array.from(group.querySelectorAll('button'), b => b.getBoundingClientRect());
     return Math.min(...rects.slice(1).map((rect,i) => Math.max(rect.left-rects[i].right, rect.top-rects[i].bottom)));
    });
    expect(distance, selector + ' at ' + width).toBeGreaterThanOrEqual(5);
+   if(action)await action.click();
   }
  }
  await page.setViewportSize({width:320,height:720});
@@ -92,12 +96,18 @@ test('table controls keep separate hit areas and the mobile menu preserves the b
  await expect(page.getByRole('button', {name: 'Каталог SRD'})).toBeInViewport();
  expect(await board.boundingBox()).toEqual(before);
  await page.getByRole('button', {name: 'Свернуть панель кампании'}).click();
- await page.getByRole('tab', {name: 'Герои'}).click();
+ await page.getByRole('navigation',{name:'Действия за столом'}).getByRole('button',{name:'Герой',exact:true}).click();
  await page.locator('.character-card').first().click();
  const sheet = page.getByRole('dialog');
- const ruling = await sheet.getByRole('button', {name: 'Решение мастера'}).boundingBox();
- const tabs = await sheet.getByRole('navigation', {name: 'Разделы персонажа'}).boundingBox();
- expect(tabs!.y - ruling!.y - ruling!.height).toBeGreaterThanOrEqual(10);
+ await expect(sheet.getByRole('heading',{name:'Быстрая проверка'})).toBeInViewport();
+ await sheet.getByRole('button',{name:'Решение мастера'}).click({trial:true});
+ await sheet.getByRole('button',{name:'Закрыть окно'}).click();
+ const actions=page.getByRole('navigation',{name:'Действия за столом'});
+ await actions.getByRole('button',{name:'Журнал',exact:true}).click();
+ await page.getByRole('button',{name:'Открыть',exact:true}).click();
+ const journal=page.getByRole('dialog',{name:'Журнал кампании'});
+ await expect(journal.getByRole('combobox',{name:'Запись',exact:true})).toBeInViewport();
+ await expect(journal.getByRole('heading',{name:'Там, где гаснут маяки'})).toBeInViewport();
 });
 
 test('the home invitation form accepts a code or a full link and keeps the destination local', async ({page}) => {
